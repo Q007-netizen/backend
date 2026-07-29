@@ -10,6 +10,7 @@ import com.filemate.server.infrastructure.AttachmentStorage;
 import com.filemate.server.mapper.FmConversationMapper;
 import com.filemate.server.mapper.FmAttachmentChunkMapper;
 import com.filemate.server.mapper.FmAttachmentMapper;
+import com.filemate.server.service.AttachmentUploadValidator;
 import com.filemate.server.service.IAttachmentService;
 import com.filemate.server.service.event.AttachmentFileCleanupRequestedEvent;
 import com.filemate.server.service.event.AttachmentParseRequestedEvent;
@@ -41,6 +42,7 @@ public class AttachmentServiceImpl implements IAttachmentService {
     private final FmAttachmentChunkMapper attachmentChunkMapper;
     private final AttachmentStorage storage;
     private final ApplicationEventPublisher eventPublisher;
+    private final AttachmentUploadValidator uploadValidator;
 
     @Value("${filemate.attachment.max-bytes:20971520}")
     private long maxBytes;
@@ -52,10 +54,6 @@ public class AttachmentServiceImpl implements IAttachmentService {
                                 byte[] content, Long principalId, String principalType) throws Exception {
         FmConversation conv = findConversationAndCheck(conversationId, principalId, principalType);
 
-        if (content.length > maxBytes) {
-            throw new BusinessException(ApiErrorCode.ATTACHMENT_TOO_LARGE);
-        }
-
         FmAttachment existing = attachmentMapper.selectOne(
                 new LambdaQueryWrapper<FmAttachment>()
                         .eq(FmAttachment::getConversationId, conv.getId())
@@ -66,10 +64,12 @@ public class AttachmentServiceImpl implements IAttachmentService {
             return toVO(existing);
         }
 
+        AttachmentUploadValidator.ValidatedAttachment validated =
+                uploadValidator.validate(originalName, declaredMimeType, content, maxBytes);
         String sha256 = sha256(content);
 
         String storageKey = UUID.randomUUID().toString();
-        String extension = extractExtension(originalName);
+        String extension = validated.extension();
         if (extension != null) {
             storageKey += "." + extension;
         }
@@ -79,9 +79,10 @@ public class AttachmentServiceImpl implements IAttachmentService {
         att.setPublicId(UUID.randomUUID().toString());
         att.setConversationId(conv.getId());
         att.setClientAttachmentId(clientAttachmentId);
-        att.setOriginalName(sanitizeFileName(originalName));
+        att.setOriginalName(validated.fileName());
         att.setStorageKey(storageKey);
         att.setDeclaredMimeType(declaredMimeType);
+        att.setDetectedMimeType(validated.detectedMimeType());
         att.setExtension(extension);
         att.setSizeBytes((long) content.length);
         att.setSha256(sha256);
@@ -215,18 +216,6 @@ public class AttachmentServiceImpl implements IAttachmentService {
             return value;
         }
         return value.substring(0, maxChars);
-    }
-
-    private static String extractExtension(String fileName) {
-        if (fileName == null) return null;
-        int dot = fileName.lastIndexOf('.');
-        if (dot < 0) return null;
-        return fileName.substring(dot + 1).toLowerCase();
-    }
-
-    private static String sanitizeFileName(String fileName) {
-        if (fileName == null) return "unknown";
-        return fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
     }
 
 }

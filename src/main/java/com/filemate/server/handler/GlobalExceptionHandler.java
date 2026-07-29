@@ -13,6 +13,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 全局异常处理。
@@ -35,6 +36,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(code.getHttpStatus())
                 .body(ApiEnvelope.error(code, ex.getMessage(), RequestContext.getRequestId()));
+    }
+
+    /**
+     * Multipart 大小限制在进入 Controller 前生效，也必须返回统一附件错误码。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiEnvelope<Void>> handleMaxUploadSize(
+            MaxUploadSizeExceededException ex
+    ) {
+        log.warn("Attachment upload too large: requestId={}", RequestContext.getRequestId());
+        return ResponseEntity
+                .status(ApiErrorCode.ATTACHMENT_TOO_LARGE.getHttpStatus())
+                .body(ApiEnvelope.error(
+                        ApiErrorCode.ATTACHMENT_TOO_LARGE,
+                        RequestContext.getRequestId()
+                ));
     }
 
     /**

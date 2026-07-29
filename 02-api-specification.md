@@ -250,6 +250,22 @@ Content-Type：`multipart/form-data`
 
 同一主体、同一 `clientAttachmentId` 的重试必须返回原结果，不得重复保存。
 
+附件在写入存储和进入异步解析队列前执行以下校验：
+
+- 文件不能为空，文件名最长 255 个字符且不能包含路径、控制字符或非法字符。
+- 单文件最大 20 MB；Spring Multipart 提前拒绝的超大请求同样返回统一错误码。
+- 真实类型以 Tika 检测结果为准，不直接信任 Android 声明的 MIME。
+- 支持 PDF、Word、Excel、PPT、TXT、Markdown、CSV、JSON、XML 和 YAML。
+- 已知扩展名与真实内容家族不一致时拒绝，不把伪装文件送入解析线程池。
+
+| code | HTTP | 说明 |
+|---|---:|---|
+| `ATTACHMENT_EMPTY` | 400 | 文件内容为空 |
+| `ATTACHMENT_INVALID_FILENAME` | 400 | 文件名为空、过长或包含非法字符 |
+| `ATTACHMENT_TOO_LARGE` | 413 | 文件超过大小限制 |
+| `ATTACHMENT_TYPE_MISMATCH` | 415 | 文件内容与扩展名不一致 |
+| `ATTACHMENT_TYPE_UNSUPPORTED` | 415 | 当前格式不支持正文解析 |
+
 ### 4.2 查询解析状态
 
 `GET /attachments/{attachmentId}`
@@ -614,7 +630,26 @@ SSE 断开规则：
 
 `decision` 为 `CONFIRMED` 或 `REJECTED`。过期计划返回 `PLAN_EXPIRED`。
 
-### 6.2 回传本地执行结果
+### 6.2 开始本地执行
+
+`POST /agent/plans/{planId}/execution`
+
+```json
+{
+  "clientExecutionId": "75f6a934-2f56-4cf0-8ddb-c964fd5138a0"
+}
+```
+
+Android 必须在修改真实文件前调用该接口。后端使用条件更新将
+`CONFIRMED`（无需确认的计划为 `PROPOSED`）切换到 `EXECUTING`：
+
+- 同一个 `clientExecutionId` 重试返回成功，允许客户端继续本次执行。
+- 不同 `clientExecutionId` 不能接管已进入 `EXECUTING` 的计划，返回
+  `PLAN_EXECUTION_CLAIMED`。
+- 已拒绝、过期或已经完成的计划不能重新开始执行。
+- 未获得 `executionGranted=true` 时，Android 不得修改本地文件。
+
+### 6.3 回传本地执行结果
 
 `POST /agent/plans/{planId}/result`
 
@@ -635,14 +670,18 @@ SSE 断开规则：
 
 | errorCode | 场景 |
 |---|---|
-| `LOCAL_FILE_NOT_FOUND` | 执行前发现文件已不存在 |
-| `ANDROID_PERMISSION_DENIED` | SAF、完整文件访问或 Shizuku 权限不足 |
-| `FILE_NAME_CONFLICT` | 重命名目标目录已有同名文件 |
+| `FILE_NOT_FOUND` | 执行前发现文件已不存在 |
+| `FILE_VERSION_CHANGED` | 计划生成后本地文件版本发生变化 |
+| `PERMISSION_DENIED` | SAF、完整文件访问或 Shizuku 权限不足 |
+| `NAME_CONFLICT` | 重命名目标目录已有同名文件 |
 | `INVALID_FILE_NAME` | 新文件名不符合平台约束 |
-| `INSUFFICIENT_STORAGE` | 回收站安全副本或移动所需空间不足 |
+| `STORAGE_FULL` | 回收站安全副本或移动所需空间不足 |
+| `FILE_BUSY` | 文件正在被其他应用占用 |
 | `USER_CANCELLED` | 用户取消系统目录选择 |
-| `PROVIDER_REJECTED` | DocumentsProvider 或文件提供方拒绝操作 |
-| `UNKNOWN_LOCAL_ERROR` | 未分类的本地执行失败 |
+| `UNSUPPORTED_PROVIDER` | DocumentsProvider 或文件提供方不支持操作 |
+| `CATEGORY_NOT_FOUND` | 目标虚拟分类已不存在 |
+| `INVALID_PLAN` | 操作计划缺少必要参数 |
+| `OPERATION_FAILED` | 未分类的本地执行失败 |
 
 后端必须校验回传的文件 ID 与计划项一致，但不应把这些本地错误转换成整个 result 请求失败。
 

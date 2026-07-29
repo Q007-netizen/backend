@@ -28,6 +28,8 @@ public class FmAgentPlan {
     private String status;
     private Instant expiresAt;
     private Instant decidedAt;
+    private String clientExecutionId;
+    private Instant executionStartedAt;
     private Instant executedAt;
     private String resultSummary;
 

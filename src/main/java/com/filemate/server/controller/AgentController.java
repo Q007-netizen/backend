@@ -1,8 +1,10 @@
 package com.filemate.server.controller;
 
 import com.filemate.server.domain.dto.PlanDecisionDTO;
+import com.filemate.server.domain.dto.PlanExecutionStartDTO;
 import com.filemate.server.domain.dto.PlanResultDTO;
 import com.filemate.server.domain.vo.ApiEnvelope;
+import com.filemate.server.domain.vo.PlanExecutionStartVO;
 import com.filemate.server.service.IAgentPlanService;
 import com.filemate.server.utils.RequestContext;
 import jakarta.validation.Valid;
@@ -39,6 +41,24 @@ public class AgentController {
                 getPrincipalType(auth)
         );
         return ApiEnvelope.success(RequestContext.getRequestId());
+    }
+
+    /**
+     * Android 在修改本地文件前认领计划执行权。
+     */
+    @PostMapping("/{planId}/execution")
+    public ApiEnvelope<PlanExecutionStartVO> startExecution(
+            @PathVariable String planId,
+            @Valid @RequestBody PlanExecutionStartDTO request,
+            Authentication auth
+    ) {
+        PlanExecutionStartVO result = agentPlanService.startExecution(
+                planId,
+                request,
+                getPrincipalId(auth),
+                getPrincipalType(auth)
+        );
+        return ApiEnvelope.success(result, RequestContext.getRequestId());
     }
 
     /**

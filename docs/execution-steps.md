@@ -107,7 +107,7 @@ flowchart LR
 - [x] 删除对话后对话不可查、消息标记 deleted_at
 - [ ] PDF/Word/Excel/PPT/TXT 均能正确上传和解析
 - [x] 同一 clientAttachmentId 重试返回原结果
-- [ ] 非法文件名被正确拒绝
+- [x] 非法文件名被正确拒绝
 
 ---
 
@@ -186,7 +186,7 @@ flowchart LR
 - [ ] 删除对话后对话不可查、消息标记 deleted_at、附件标记 deleted_at
 - [ ] PDF/Word/Excel/PPT/TXT 均能正确上传和解析
 - [x] 同一 clientAttachmentId 重试返回原结果
-- [ ] 非法文件名、MIME 伪装、超大文件被正确拒绝
+- [x] 非法文件名、MIME 伪装、超大文件被正确拒绝
 
 ---
 
@@ -213,7 +213,9 @@ flowchart LR
 
 - [x] 10.1 创建 AgentPromptBuilder（附件文本 + 候选文件 + 工具 Schema）
 - [x] 10.2 实现结构化计划输出解析（Jackson 反序列化 + 枚举白名单 + 参数校验）
-- [ ] 10.3 实现计划状态机（PROPOSED → CONFIRMED → EXECUTING → SUCCEEDED/FAILED 等）
+- [x] 10.3 实现计划状态机（PROPOSED → CONFIRMED → EXECUTING → SUCCEEDED/FAILED 等）
+  - Android 使用 `clientExecutionId` 在修改真实文件前认领执行权；同一 ID 可幂等重试，
+    不同 ID 不能重复执行已经进入 `EXECUTING` 的计划。
 - [x] 10.4 实现计划过期（15 分钟）
 - [ ] 10.5 扩展消息契约：`contextFileIds`、`virtualCategories`
 - [x] 10.6 校验跨轮文件 ID 必须属于本轮候选文件
@@ -250,7 +252,7 @@ flowchart LR
 - [ ] 带附件 SSE 流式返回正常（附件正文被正确注入上下文）
 - [x] Agent 生成文件操作计划，结构符合 AgentPlan schema
 - [x] 计划过期后提交决定返回 PLAN_EXPIRED
-- [ ] 计划状态机不允许非法的状态跳转
+- [x] 计划状态机不允许非法的状态跳转
 - [x] 同一 clientMessageId 重试不产生重复 AI 请求
 - [x] 访客未提供 Key 返回 AI_KEY_REQUIRED
 - [x] 用量日志中 key_source 仅为 SERVER 或 USER_PROVIDED

@@ -25,7 +25,10 @@ public enum ApiErrorCode {
 
     // 附件
     ATTACHMENT_NOT_FOUND(404, "附件不存在"),
+    ATTACHMENT_EMPTY(400, "不能上传空文件"),
+    ATTACHMENT_INVALID_FILENAME(400, "文件名不合法"),
     ATTACHMENT_TOO_LARGE(413, "附件超过大小限制"),
+    ATTACHMENT_TYPE_MISMATCH(415, "文件内容与扩展名不一致"),
     ATTACHMENT_TYPE_UNSUPPORTED(415, "不支持的文件格式"),
     ATTACHMENT_PARSE_FAILED(422, "文件解析失败"),
     ATTACHMENT_NOT_READY(409, "附件仍在解析中"),
@@ -48,6 +51,7 @@ public enum ApiErrorCode {
     PLAN_NOT_FOUND(404, "操作计划不存在"),
     PLAN_EXPIRED(410, "操作计划已过期"),
     PLAN_ALREADY_DECIDED(409, "该计划已经提交过决定"),
+    PLAN_EXECUTION_CLAIMED(409, "操作计划已由其他执行会话启动"),
 
     // 云端文件索引同步
     CLOUD_SYNC_ACCOUNT_REQUIRED(403, "云端文件索引目前仅对固定账号开放"),

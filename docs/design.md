@@ -136,11 +136,15 @@ Android App (Room 文件索引)
 6. Android: 展示计划，用户确认
    → POST /agent/plans/{planId}/decision  {decision: CONFIRMED}
 
-7. Android: 本地逐一执行文件操作
+7. Android: 使用 clientExecutionId 认领执行权
+   → POST /agent/plans/{planId}/execution
+   → 后端原子切换 CONFIRMED/PROPOSED → EXECUTING
+
+8. Android: 认领成功后本地逐一执行文件操作
    → POST /agent/plans/{planId}/result
    → {status: SUCCEEDED/PARTIAL_SUCCESS/FAILED, items: [...]}
 
-8. 后端: 更新计划状态，记录每项结果
+9. 后端: 更新计划最终状态，记录每项结果
 ```
 
 ## 依赖方向

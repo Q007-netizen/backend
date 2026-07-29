@@ -1,13 +1,16 @@
 package com.filemate.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import com.filemate.server.domain.dto.PlanDecisionDTO;
+import com.filemate.server.domain.dto.PlanExecutionStartDTO;
 import com.filemate.server.domain.dto.PlanResultDTO;
 import com.filemate.server.domain.po.FmAgentPlan;
 import com.filemate.server.domain.po.FmAgentPlanItem;
 import com.filemate.server.domain.po.FmConversation;
+import com.filemate.server.domain.vo.PlanExecutionStartVO;
 import com.filemate.server.enums.ApiErrorCode;
 import com.filemate.server.exception.BusinessException;
 import com.filemate.server.mapper.FmAgentPlanItemMapper;
@@ -52,6 +55,57 @@ public class AgentPlanServiceImpl implements IAgentPlanService {
 
     @Override
     @Transactional
+    public PlanExecutionStartVO startExecution(
+            String planId,
+            PlanExecutionStartDTO request,
+            Long principalId,
+            String principalType
+    ) {
+        FmAgentPlan plan = findOwnedPlan(planId, principalId, principalType);
+        Instant now = Instant.now();
+
+        if ("EXECUTING".equals(plan.getStatus())) {
+            return resolveExistingExecutionClaim(plan, request.getClientExecutionId());
+        }
+        if (plan.getExpiresAt() != null && plan.getExpiresAt().isBefore(now)) {
+            if ("PROPOSED".equals(plan.getStatus()) || "CONFIRMED".equals(plan.getStatus())) {
+                plan.setStatus("EXPIRED");
+                planMapper.updateById(plan);
+            }
+            throw new BusinessException(ApiErrorCode.PLAN_EXPIRED);
+        }
+
+        String expectedStatus = Boolean.TRUE.equals(plan.getRequiresConfirmation())
+                ? "CONFIRMED" : "PROPOSED";
+        if (!expectedStatus.equals(plan.getStatus())) {
+            throw new BusinessException(
+                    ApiErrorCode.PLAN_ALREADY_DECIDED,
+                    "当前计划状态不允许开始执行"
+            );
+        }
+
+        // 条件更新保证两个执行认领并发到达时只有一个能够进入 EXECUTING。
+        int updated = planMapper.update(
+                null,
+                new LambdaUpdateWrapper<FmAgentPlan>()
+                        .eq(FmAgentPlan::getId, plan.getId())
+                        .eq(FmAgentPlan::getStatus, expectedStatus)
+                        .isNull(FmAgentPlan::getClientExecutionId)
+                        .set(FmAgentPlan::getStatus, "EXECUTING")
+                        .set(FmAgentPlan::getClientExecutionId, request.getClientExecutionId())
+                        .set(FmAgentPlan::getExecutionStartedAt, now)
+        );
+        if (updated == 1) {
+            return executionStartResult(planId, true, now);
+        }
+
+        // 并发请求可能刚刚完成认领，重新读取后按 clientExecutionId 判断是否为幂等重试。
+        FmAgentPlan current = findOwnedPlan(planId, principalId, principalType);
+        return resolveExistingExecutionClaim(current, request.getClientExecutionId());
+    }
+
+    @Override
+    @Transactional
     public void decide(
             String planId,
             PlanDecisionDTO request,
@@ -84,20 +138,11 @@ public class AgentPlanServiceImpl implements IAgentPlanService {
             String principalType
     ) {
         FmAgentPlan plan = findOwnedPlan(planId, principalId, principalType);
-        boolean directlyExecutable = Boolean.FALSE.equals(plan.getRequiresConfirmation())
-                && "PROPOSED".equals(plan.getStatus());
-        if (!directlyExecutable
-                && !"CONFIRMED".equals(plan.getStatus())
-                && !"EXECUTING".equals(plan.getStatus())) {
+        if (!"EXECUTING".equals(plan.getStatus())) {
             throw new BusinessException(
                     ApiErrorCode.PLAN_ALREADY_DECIDED,
-                    "当前计划状态不允许回传执行结果"
+                    "计划尚未进入执行状态，不能回传执行结果"
             );
-        }
-        if (plan.getExpiresAt() != null && plan.getExpiresAt().isBefore(Instant.now())) {
-            plan.setStatus("EXPIRED");
-            planMapper.updateById(plan);
-            throw new BusinessException(ApiErrorCode.PLAN_EXPIRED);
         }
 
         List<FmAgentPlanItem> storedItems = itemMapper.selectList(
@@ -151,6 +196,40 @@ public class AgentPlanServiceImpl implements IAgentPlanService {
         plan.setExecutedAt(completedAt);
         plan.setResultSummary(serializeResult(request));
         planMapper.updateById(plan);
+    }
+
+    private PlanExecutionStartVO resolveExistingExecutionClaim(
+            FmAgentPlan plan,
+            String clientExecutionId
+    ) {
+        if (!"EXECUTING".equals(plan.getStatus())) {
+            throw new BusinessException(
+                    ApiErrorCode.PLAN_ALREADY_DECIDED,
+                    "当前计划状态不允许开始执行"
+            );
+        }
+        if (!clientExecutionId.equals(plan.getClientExecutionId())) {
+            throw new BusinessException(ApiErrorCode.PLAN_EXECUTION_CLAIMED);
+        }
+        return executionStartResult(
+                plan.getPublicId(),
+                false,
+                plan.getExecutionStartedAt()
+        );
+    }
+
+    private PlanExecutionStartVO executionStartResult(
+            String planId,
+            boolean startedNow,
+            Instant startedAt
+    ) {
+        return PlanExecutionStartVO.builder()
+                .planId(planId)
+                .status("EXECUTING")
+                .executionGranted(true)
+                .startedNow(startedNow)
+                .startedAt(startedAt)
+                .build();
     }
 
     private FmAgentPlan findOwnedPlan(

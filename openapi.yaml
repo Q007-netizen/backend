@@ -403,6 +403,18 @@ paths:
                         $ref: '#/components/schemas/Attachment'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '400':
+          description: 空文件、非法文件名或请求字段不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '415':
+          description: 文件格式不支持，或文件内容与扩展名不一致
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /attachments/{attachmentId}:
     parameters:
@@ -447,6 +459,45 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/EmptySuccess'
+        '410':
+          description: 计划已过期
+          content:
+            application/json:
+                schema:
+                  $ref: '#/components/schemas/ApiError'
+
+  /agent/plans/{planId}/execution:
+    post:
+      tags: [Agent]
+      summary: Android 在修改本地文件前认领计划执行权
+      operationId: startAgentPlanExecution
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanExecutionStartRequest'
+      responses:
+        '200':
+          description: 执行认领成功；同一 clientExecutionId 重试仍返回成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PlanExecutionStart'
+        '409':
+          description: 计划状态不允许执行，或已经被另一个 clientExecutionId 认领
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '410':
           description: 计划已过期
           content:
@@ -1123,6 +1174,22 @@ components:
       properties:
         decision: {type: string, enum: [CONFIRMED, REJECTED]}
         decidedAt: {type: string, format: date-time}
+    PlanExecutionStartRequest:
+      type: object
+      required: [clientExecutionId]
+      properties:
+        clientExecutionId: {type: string, format: uuid}
+    PlanExecutionStart:
+      type: object
+      required: [planId, status, executionGranted, startedNow]
+      properties:
+        planId: {type: string, format: uuid}
+        status: {type: string, enum: [EXECUTING]}
+        executionGranted: {type: boolean}
+        startedNow:
+          type: boolean
+          description: true 表示本次首次进入 EXECUTING，false 表示同一认领 ID 的幂等重试
+        startedAt: {type: [string, 'null'], format: date-time}
     PlanResultItem:
       type: object
       required: [localFileId, success]
