@@ -566,6 +566,25 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /sync/changes:
+    post:
+      tags: [CloudSync]
+      summary: 按严格客户端序号应用 Outbox 增量变更
+      operationId: uploadSyncChanges
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SyncChangesRequest'}
+      responses:
+        '200':
+          description: 逐项应用、忽略、冲突或拒绝结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SyncChangesEnvelope'}
+        '409':
+          $ref: '#/components/responses/Conflict'
+
 security:
   - bearerAuth: []
 
@@ -801,6 +820,64 @@ components:
         - type: object
           properties:
             data: {$ref: '#/components/schemas/BaselineBatch'}
+
+    SyncChange:
+      type: object
+      required: [clientChangeId, clientSequence, entityType, entityUid, operationType, clientVersion, payloadHash, payload]
+      properties:
+        clientChangeId: {type: string, format: uuid}
+        clientSequence: {type: integer, format: int64, minimum: 1}
+        entityType:
+          type: string
+          enum: [FILE, ACTIVITY, CATEGORY, CATEGORY_FILE]
+        entityUid: {type: string, format: uuid}
+        operationType: {type: string, enum: [UPSERT, DELETE]}
+        clientVersion: {type: integer, format: int64, minimum: 1}
+        payloadHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        payload:
+          type: object
+          description: |
+            按 entityType 使用白名单字段。FILE 禁止包含 URI、路径、备注、正文和内容哈希；
+            CATEGORY_FILE 的 entityUid 是稳定派生的关系 UUID。
+          additionalProperties: true
+    SyncChangesRequest:
+      type: object
+      required: [deviceId, generationId, changes]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/SyncChange'}
+    SyncChangeResult:
+      type: object
+      required: [clientChangeId, status]
+      properties:
+        clientChangeId: {type: string, format: uuid}
+        status: {type: string, enum: [APPLIED, IGNORED, CONFLICT, REJECTED]}
+        serverRevision: {type: [integer, 'null'], format: int64}
+        errorCode: {type: [string, 'null']}
+        message: {type: [string, 'null']}
+    SyncChangesResult:
+      type: object
+      required: [deviceId, generationId, lastClientSequence, lastServerRevision, results, lastSyncAt]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        lastClientSequence: {type: integer, format: int64, minimum: 0}
+        lastServerRevision: {type: integer, format: int64, minimum: 0}
+        results:
+          type: array
+          items: {$ref: '#/components/schemas/SyncChangeResult'}
+        lastSyncAt: {type: string, format: date-time}
+    SyncChangesEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/SyncChangesResult'}
 
     CreateConversationRequest:
       type: object

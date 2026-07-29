@@ -12,6 +12,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+/**
+ * 创建 DeepSeek 聊天客户端。
+ */
 @Component
 public class DeepSeekClientFactory {
 

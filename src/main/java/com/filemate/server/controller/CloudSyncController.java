@@ -4,9 +4,12 @@ import com.filemate.server.domain.dto.BaselineCompleteDTO;
 import com.filemate.server.domain.dto.BaselineFilesDTO;
 import com.filemate.server.domain.dto.BaselineStartDTO;
 import com.filemate.server.domain.dto.DeviceRegistrationDTO;
+import com.filemate.server.domain.dto.SyncChangesDTO;
 import com.filemate.server.domain.vo.ApiEnvelope;
 import com.filemate.server.domain.vo.BaselineBatchVO;
 import com.filemate.server.domain.vo.DeviceSyncStateVO;
+import com.filemate.server.domain.vo.SyncChangesVO;
+import com.filemate.server.service.ICloudIncrementalSyncService;
 import com.filemate.server.service.ICloudSyncService;
 import com.filemate.server.utils.RequestContext;
 import jakarta.validation.Valid;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CloudSyncController {
     private final ICloudSyncService cloudSyncService;
+    private final ICloudIncrementalSyncService incrementalSyncService;
 
     @PostMapping("/devices")
     public ApiEnvelope<DeviceSyncStateVO> register(
@@ -79,6 +83,24 @@ public class CloudSyncController {
     ) {
         return ApiEnvelope.success(
                 cloudSyncService.completeBaseline(request, principalId(auth), principalType(auth)),
+                RequestContext.getRequestId()
+        );
+    }
+
+    /**
+     * 按客户端严格序号应用 Outbox 增量变更。
+     */
+    @PostMapping("/sync/changes")
+    public ApiEnvelope<SyncChangesVO> changes(
+            @Valid @RequestBody SyncChangesDTO request,
+            Authentication auth
+    ) {
+        return ApiEnvelope.success(
+                incrementalSyncService.applyChanges(
+                        request,
+                        principalId(auth),
+                        principalType(auth)
+                ),
                 RequestContext.getRequestId()
         );
     }

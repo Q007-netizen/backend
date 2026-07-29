@@ -58,6 +58,9 @@ public enum ApiErrorCode {
     SYNC_BASELINE_INCOMPLETE(409, "文件索引基线数量或摘要不完整"),
     SYNC_BATCH_CONFLICT(409, "同一同步批次的内容不一致"),
     SYNC_FILE_CONFLICT(409, "同一文件版本的元数据不一致"),
+    SYNC_BASELINE_REQUIRED(409, "请先完成文件索引基线同步"),
+    SYNC_SEQUENCE_GAP(409, "客户端同步序号不连续"),
+    SYNC_CHANGE_CONFLICT(409, "同步变更与已接收记录冲突"),
 
     // 幂等
     DUPLICATE_CLIENT_MESSAGE(409, "重复的消息请求");

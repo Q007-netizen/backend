@@ -13,7 +13,7 @@ import java.nio.file.StandardCopyOption;
 /**
  * 本地文件系统存储实现。
  */
-@Component
+@Component // 注入
 public class LocalAttachmentStorage implements AttachmentStorage {
 
     private static final Logger log = LoggerFactory.getLogger(LocalAttachmentStorage.class);
