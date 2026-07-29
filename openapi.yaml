@@ -1,0 +1,870 @@
+openapi: 3.1.0
+info:
+  title: FileMate Backend API
+  version: 1.0.0
+  description: |
+    FileMate Android 的鉴权、对话、附件解析与 Agent 计划接口。
+    ACCOUNT 使用服务器 DeepSeek Key；GUEST 在 AI 请求中临时传入 X-DeepSeek-Api-Key。
+servers:
+  - url: /api/v1
+    description: 当前运行的后端服务
+  - url: http://10.0.2.2:8080/api/v1
+    description: Android 模拟器本地环境
+  - url: https://api-test.example.com/api/v1
+    description: 云测试环境
+tags:
+  - name: Auth
+  - name: User
+  - name: Conversation
+  - name: Attachment
+  - name: Agent
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: 固定账号登录
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/guest-session:
+    post:
+      tags: [Auth]
+      summary: 创建或恢复访客身份
+      operationId: createGuestSession
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestSessionRequest'
+      responses:
+        '200':
+          description: 访客身份创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensEnvelope'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: 轮换 Access Token 和 Refresh Token
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+                  minLength: 32
+      responses:
+        '200':
+          description: 刷新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: 撤销 Refresh Token
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+
+  /users/me:
+    get:
+      tags: [User]
+      summary: 获取当前身份
+      operationId: getCurrentPrincipal
+      responses:
+        '200':
+          description: 当前身份
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Principal'
+
+  /conversations:
+    get:
+      tags: [Conversation]
+      summary: 分页获取当前主体的对话
+      operationId: listConversations
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 对话列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ConversationPage'
+    post:
+      tags: [Conversation]
+      summary: 创建对话
+      operationId: createConversation
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationRequest'
+      responses:
+        '200':
+          description: 新对话
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Conversation'
+
+  /conversations/{conversationId}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Conversation]
+      summary: 获取对话详情
+      operationId: getConversation
+      responses:
+        '200':
+          description: 对话详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Conversation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Conversation]
+      summary: 修改对话标题或归档状态
+      operationId: updateConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                status:
+                  type: string
+                  enum: [ACTIVE, ARCHIVED]
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+    delete:
+      tags: [Conversation]
+      summary: 软删除对话
+      operationId: deleteConversation
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+
+  /agent/file-query-plans:
+    post:
+      tags: [Agent]
+      summary: 将自然语言命令转换为 Android 本地文件查询计划
+      operationId: createFileQueryPlan
+      parameters:
+        - $ref: '#/components/parameters/DeepSeekApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileQueryPlanRequest'
+      responses:
+        '200':
+          description: 已校验的本地文件查询计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/FileQueryPlan'
+        '400':
+          description: 请求字段或查询计划不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '504':
+          description: 查询规划模型调用超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /agent/activity-query-plans:
+    post:
+      tags: [Agent]
+      summary: 将自然语言命令转换为 Android 本地时间线查询计划
+      operationId: createActivityQueryPlan
+      parameters:
+        - $ref: '#/components/parameters/DeepSeekApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileQueryPlanRequest'
+      responses:
+        '200':
+          description: 已校验的本地时间线查询计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ActivityQueryPlan'
+        '400':
+          description: 请求字段或活动查询计划不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '504':
+          description: 查询规划模型调用超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /conversations/{conversationId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Conversation]
+      summary: 分页获取消息
+      operationId: listMessages
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 消息列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MessagePage'
+    post:
+      tags: [Agent]
+      summary: 非流式发送 Agent 消息
+      operationId: sendAgentMessage
+      parameters:
+        - $ref: '#/components/parameters/DeepSeekApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '200':
+          description: Agent 回答
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AgentResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /conversations/{conversationId}/messages/stream:
+    post:
+      tags: [Agent]
+      summary: SSE 流式发送 Agent 消息
+      operationId: streamAgentMessage
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/DeepSeekApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '200':
+          description: message.created/content.delta/plan.created/usage/done/error 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /conversations/{conversationId}/attachments:
+    post:
+      tags: [Attachment]
+      summary: 上传并排队解析附件
+      operationId: uploadAttachment
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, clientAttachmentId]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                clientAttachmentId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: 附件已保存并进入解析队列
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Attachment'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+
+  /attachments/{attachmentId}:
+    parameters:
+      - $ref: '#/components/parameters/AttachmentId'
+    get:
+      tags: [Attachment]
+      summary: 获取附件解析状态
+      operationId: getAttachment
+      responses:
+        '200':
+          description: 附件信息
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Attachment'
+    delete:
+      tags: [Attachment]
+      summary: 删除附件及解析正文
+      operationId: deleteAttachment
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+
+  /agent/plans/{planId}/decision:
+    post:
+      tags: [Agent]
+      summary: 提交用户对操作计划的决定
+      operationId: decideAgentPlan
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanDecisionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+        '410':
+          description: 计划已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /agent/plans/{planId}/result:
+    post:
+      tags: [Agent]
+      summary: 回传 Android 本地执行结果
+      operationId: reportAgentPlanResult
+      parameters:
+        - $ref: '#/components/parameters/PlanId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanResultRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/EmptySuccess'
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    AttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: {type: string}
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    DeepSeekApiKey:
+      name: X-DeepSeek-Api-Key
+      in: header
+      required: false
+      description: GUEST AI 请求必填；ACCOUNT 忽略。服务端不得记录。
+      schema: {type: string, writeOnly: true}
+
+  responses:
+    EmptySuccess:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiEnvelope'
+    Unauthorized:
+      description: 未认证或凭据无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: 资源不存在或不属于当前主体
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: 当前资源状态不允许操作
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: 附件或请求体超过限制
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+
+  schemas:
+    ApiEnvelope:
+      type: object
+      required: [code, message, requestId, timestamp]
+      properties:
+        code: {type: string, example: OK}
+        message: {type: string, example: success}
+        data: {}
+        requestId: {type: string, format: uuid}
+        timestamp: {type: string, format: date-time}
+    ApiError:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            details:
+              type: object
+              additionalProperties: true
+
+    LoginRequest:
+      type: object
+      required: [username, password, installationId]
+      properties:
+        username: {type: string, minLength: 1, maxLength: 64}
+        password: {type: string, minLength: 6, maxLength: 128, writeOnly: true}
+        installationId: {type: string, format: uuid}
+        deviceName: {type: string, maxLength: 120}
+    GuestSessionRequest:
+      type: object
+      required: [installationId]
+      properties:
+        installationId: {type: string, format: uuid, writeOnly: true}
+        deviceName: {type: string, maxLength: 120}
+    AuthTokens:
+      type: object
+      required: [tokenType, accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn, principalType, displayName, usesServerAiKey]
+      properties:
+        tokenType: {type: string, const: Bearer}
+        accessToken: {type: string, writeOnly: true}
+        accessTokenExpiresIn: {type: integer, example: 7200}
+        refreshToken: {type: string, writeOnly: true}
+        refreshTokenExpiresIn: {type: integer, example: 2592000}
+        principalType: {$ref: '#/components/schemas/PrincipalType'}
+        displayName: {type: string}
+        usesServerAiKey: {type: boolean}
+    AuthTokensEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/AuthTokens'}
+    PrincipalType:
+      type: string
+      enum: [ACCOUNT, GUEST]
+    Principal:
+      type: object
+      required: [principalType, displayName, usesServerAiKey]
+      properties:
+        principalType: {$ref: '#/components/schemas/PrincipalType'}
+        displayName: {type: string}
+        usesServerAiKey: {type: boolean}
+
+    CreateConversationRequest:
+      type: object
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        model: {type: string, maxLength: 64, example: deepseek-v4-flash}
+    Conversation:
+      type: object
+      required: [id, title, model, status, messageCount, attachmentCount, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        model: {type: string}
+        status: {type: string, enum: [ACTIVE, ARCHIVED]}
+        lastMessagePreview: {type: [string, 'null']}
+        lastMessageAt: {type: [string, 'null'], format: date-time}
+        messageCount: {type: integer, minimum: 0}
+        attachmentCount: {type: integer, minimum: 0}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    ConversationPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Conversation'}
+        nextCursor: {type: [string, 'null']}
+        hasMore: {type: boolean}
+
+    Attachment:
+      type: object
+      required: [attachmentId, fileName, sizeBytes, sha256, parseStatus, createdAt]
+      properties:
+        attachmentId: {type: string, format: uuid}
+        fileName: {type: string}
+        mimeType: {type: [string, 'null']}
+        sizeBytes: {type: integer, format: int64}
+        sha256: {type: string, minLength: 64, maxLength: 64}
+        parseStatus:
+          type: string
+          enum: [QUEUED, PARSING, READY, TRUNCATED, UNSUPPORTED, FAILED, DELETED]
+        extractedChars: {type: integer, minimum: 0}
+        chunkCount: {type: integer, minimum: 0}
+        summaryPreview: {type: [string, 'null']}
+        errorCode: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+
+    Message:
+      type: object
+      required: [id, role, content, contentType, status, attachments, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        role: {type: string, enum: [SYSTEM, USER, ASSISTANT, TOOL]}
+        content: {type: string}
+        contentType: {type: string, enum: [TEXT, MARKDOWN, JSON]}
+        status: {type: string, enum: [PENDING, STREAMING, COMPLETED, FAILED, CANCELLED]}
+        attachments:
+          type: array
+          items: {$ref: '#/components/schemas/Attachment'}
+        plan: {oneOf: [{$ref: '#/components/schemas/AgentPlan'}, {type: 'null'}]}
+        createdAt: {type: string, format: date-time}
+    MessagePage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Message'}
+        nextCursor: {type: [string, 'null']}
+        hasMore: {type: boolean}
+
+    FileQueryIntent:
+      type: string
+      enum: [SEARCH, OPEN, RENAME, MOVE_TO_TRASH, TOGGLE_FAVORITE, ADD_TO_VIRTUAL_CATEGORY, REMOVE_FROM_VIRTUAL_CATEGORY]
+    FileQueryCategory:
+      type: string
+      enum: [DOCUMENT, PDF, WORD, EXCEL, PPT, TEXT, IMAGE, VIDEO, AUDIO, ARCHIVE, APK, CODE, OTHER]
+    FileQuerySource:
+      type: [string, 'null']
+      enum: [QQ, DOWNLOADS, DOCUMENTS, null]
+    FileQuerySortField:
+      type: string
+      enum: [MODIFIED_AT, DISCOVERED_AT, SIZE, NAME]
+    FileQuerySortDirection:
+      type: string
+      enum: [ASC, DESC]
+    FileQueryPlanRequest:
+      type: object
+      required: [clientRequestId, content, locale, timezone, clientNow]
+      properties:
+        clientRequestId: {type: string, format: uuid}
+        content: {type: string, minLength: 1, maxLength: 2000}
+        locale: {type: string, minLength: 1, maxLength: 35, example: zh-CN}
+        timezone: {type: string, minLength: 1, maxLength: 64, example: Asia/Shanghai}
+        clientNow: {type: string, format: date-time}
+    FileQueryPlan:
+      type: object
+      required: [queryPlanId, intent, keywords, categories, favoriteOnly, sortField, sortDirection, limit, confidence]
+      properties:
+        queryPlanId: {type: string, format: uuid}
+        intent: {$ref: '#/components/schemas/FileQueryIntent'}
+        keywords:
+          type: array
+          maxItems: 8
+          items: {type: string, maxLength: 100}
+        categories:
+          type: array
+          items: {$ref: '#/components/schemas/FileQueryCategory'}
+        source: {$ref: '#/components/schemas/FileQuerySource'}
+        modifiedAfterMillis: {type: [integer, 'null'], format: int64}
+        modifiedBeforeMillis: {type: [integer, 'null'], format: int64}
+        minimumSizeBytes: {type: [integer, 'null'], format: int64, minimum: 0}
+        maximumSizeBytes: {type: [integer, 'null'], format: int64, minimum: 0}
+        favoriteOnly: {type: boolean}
+        sortField: {$ref: '#/components/schemas/FileQuerySortField'}
+        sortDirection: {$ref: '#/components/schemas/FileQuerySortDirection'}
+        limit: {type: integer, minimum: 1, maximum: 30}
+        confidence: {type: number, minimum: 0, maximum: 1}
+
+    ActivityQueryAction:
+      type: string
+      enum: [NEW, MODIFIED, OPENED, FAVORITED, UNFAVORITED, PROCESSED, RENAMED, MOVED, TRASHED, RESTORED, PERMANENTLY_DELETED, ARCHIVE_PREVIEWED]
+    ActivityQuerySource:
+      type: string
+      enum: [QQ, DOWNLOADS, DOCUMENTS, AGENT, MANUAL, SCAN, FILEMATE]
+    ActivityQueryPlan:
+      type: object
+      required: [activityQueryPlanId, keywords, actions, sources, categories, sortDirection, limit, confidence]
+      properties:
+        activityQueryPlanId: {type: string, format: uuid}
+        keywords:
+          type: array
+          maxItems: 8
+          items: {type: string, maxLength: 100}
+        actions:
+          type: array
+          items: {$ref: '#/components/schemas/ActivityQueryAction'}
+        sources:
+          type: array
+          items: {$ref: '#/components/schemas/ActivityQuerySource'}
+        categories:
+          type: array
+          items: {$ref: '#/components/schemas/FileQueryCategory'}
+        occurredAfterMillis: {type: [integer, 'null'], format: int64}
+        occurredBeforeMillis: {type: [integer, 'null'], format: int64}
+        sortDirection: {$ref: '#/components/schemas/FileQuerySortDirection'}
+        limit: {type: integer, minimum: 1, maximum: 30}
+        confidence: {type: number, minimum: 0, maximum: 1}
+
+    CandidateFile:
+      type: object
+      required: [localId, displayName, sizeBytes, modifiedAtMillis, favorite]
+      properties:
+        localId: {type: integer, format: int64}
+        displayName: {type: string, maxLength: 255}
+        mimeType: {type: [string, 'null'], maxLength: 160}
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        modifiedAtMillis: {type: integer, format: int64}
+        category: {type: [string, 'null'], maxLength: 80}
+        favorite: {type: boolean}
+        note: {type: string, maxLength: 500}
+        parentDisplayName: {type: [string, 'null'], maxLength: 120}
+    ActivityCandidate:
+      type: object
+      required: [activityId, action, fileName, detail, occurredAtMillis, source]
+      properties:
+        activityId: {type: integer, format: int64}
+        action: {type: string, maxLength: 40}
+        fileName: {type: string, maxLength: 255}
+        detail: {type: string, maxLength: 500}
+        occurredAtMillis: {type: integer, format: int64, minimum: 0}
+        localFileId: {type: [integer, 'null'], format: int64}
+        source: {type: string, maxLength: 40}
+    SendMessageRequest:
+      type: object
+      required: [clientMessageId, content, responseMode]
+      properties:
+        clientMessageId: {type: string, format: uuid}
+        content: {type: string, minLength: 1, maxLength: 10000}
+        attachmentIds:
+          type: array
+          maxItems: 5
+          items: {type: string, format: uuid}
+        candidateFiles:
+          type: array
+          maxItems: 30
+          items: {$ref: '#/components/schemas/CandidateFile'}
+        activityCandidates:
+          type: array
+          maxItems: 30
+          items: {$ref: '#/components/schemas/ActivityCandidate'}
+        queryPlanId:
+          type: string
+          format: uuid
+          description: 第一阶段返回的查询计划 ID；可选以兼容旧版客户端
+        activityQueryPlanId:
+          type: string
+          format: uuid
+          description: 第一阶段返回的时间线查询计划 ID
+        responseMode:
+          type: string
+          enum: [ANSWER_ONLY, PLAN_ONLY, ANSWER_AND_PLAN]
+
+    AgentAction:
+      type: string
+      enum: [SEARCH, RENAME, MOVE, MOVE_TO_TRASH, TOGGLE_FAVORITE, ADD_TO_VIRTUAL_CATEGORY, REMOVE_FROM_VIRTUAL_CATEGORY, CLEANUP_SUGGESTION, ANSWER_ONLY]
+    AgentPlan:
+      type: object
+      required: [planId, action, summary, affectedFileIds, parameters, requiresConfirmation, expiresAt]
+      properties:
+        planId: {type: string, format: uuid}
+        action: {$ref: '#/components/schemas/AgentAction'}
+        summary: {type: string, maxLength: 500}
+        reason: {type: [string, 'null']}
+        affectedFileIds:
+          type: array
+          items: {type: integer, format: int64}
+        parameters:
+          type: object
+          additionalProperties: true
+        requiresConfirmation: {type: boolean}
+        expiresAt: {type: string, format: date-time}
+    Usage:
+      type: object
+      required: [promptTokens, completionTokens, totalTokens]
+      properties:
+        promptTokens: {type: integer, minimum: 0}
+        completionTokens: {type: integer, minimum: 0}
+        totalTokens: {type: integer, minimum: 0}
+    AgentResponse:
+      type: object
+      required: [userMessageId, assistantMessage, usage]
+      properties:
+        userMessageId: {type: string, format: uuid}
+        assistantMessage: {$ref: '#/components/schemas/Message'}
+        plan: {oneOf: [{$ref: '#/components/schemas/AgentPlan'}, {type: 'null'}]}
+        usage: {$ref: '#/components/schemas/Usage'}
+
+    PlanDecisionRequest:
+      type: object
+      required: [decision, decidedAt]
+      properties:
+        decision: {type: string, enum: [CONFIRMED, REJECTED]}
+        decidedAt: {type: string, format: date-time}
+    PlanResultItem:
+      type: object
+      required: [localFileId, success]
+      properties:
+        localFileId: {type: integer, format: int64}
+        success: {type: boolean}
+        errorCode: {type: [string, 'null'], maxLength: 64}
+        message: {type: [string, 'null'], maxLength: 500}
+    PlanResultRequest:
+      type: object
+      required: [status, items, completedAt]
+      properties:
+        status: {type: string, enum: [SUCCEEDED, PARTIAL_SUCCESS, FAILED]}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PlanResultItem'}
+        completedAt: {type: string, format: date-time}
