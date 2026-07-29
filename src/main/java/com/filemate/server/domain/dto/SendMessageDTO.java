@@ -1,5 +1,6 @@
 package com.filemate.server.domain.dto;
 
+import com.filemate.server.enums.AgentTone;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -50,6 +51,14 @@ public class SendMessageDTO {
             message = "活动查询计划 ID 必须是合法 UUID"
     )
     private String activityQueryPlanId;
+
+    /**
+     * 由客户端为本次回复选择的表达风格；默认值兼容尚未传递该字段的旧客户端。
+     */
+    private AgentTone assistantTone = AgentTone.HUMOROUS;
+
+    @Size(max = 300)
+    private String customToneInstruction;
 
     @NotBlank
     @Pattern(

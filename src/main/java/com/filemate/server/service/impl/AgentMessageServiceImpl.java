@@ -431,6 +431,8 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
                 ? Collections.emptyList() : request.getActivityCandidates());
         canonical.put("queryPlanId", request.getQueryPlanId());
         canonical.put("activityQueryPlanId", request.getActivityQueryPlanId());
+        canonical.put("assistantTone", request.getAssistantTone());
+        canonical.put("customToneInstruction", request.getCustomToneInstruction());
         try {
             byte[] requestBytes = objectMapper.writeValueAsBytes(canonical);
             return HexFormat.of().formatHex(

@@ -1129,6 +1129,15 @@ components:
           type: string
           format: uuid
           description: 第一阶段返回的时间线查询计划 ID
+        assistantTone:
+          type: string
+          enum: [FRIENDLY, HUMOROUS, PLAYFUL, PROFESSIONAL, CONCISE, CUSTOM]
+          default: HUMOROUS
+          description: 本次 Agent 回复使用的表达风格；可选以兼容旧版客户端
+        customToneInstruction:
+          type: [string, 'null']
+          maxLength: 300
+          description: assistantTone=CUSTOM 时使用的自定义表达方式
         responseMode:
           type: string
           enum: [ANSWER_ONLY, PLAN_ONLY, ANSWER_AND_PLAN]

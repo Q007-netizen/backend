@@ -6,6 +6,7 @@ import com.filemate.server.domain.po.FmAttachment;
 import com.filemate.server.domain.po.FmConversation;
 import com.filemate.server.domain.po.FmMessage;
 import com.filemate.server.domain.vo.FileQueryPlanVO;
+import com.filemate.server.enums.AgentTone;
 import com.filemate.server.enums.FileQueryIntent;
 import com.filemate.server.mapper.FmMessageMapper;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,11 @@ class AgentPromptBuilderTest {
     void buildsUnifiedPromptWithSchemaHistoryCandidatesAndAttachments() throws Exception {
         FmMessageMapper messageMapper = mock(FmMessageMapper.class);
         ObjectMapper objectMapper = new ObjectMapper();
-        AgentPromptBuilder builder = new AgentPromptBuilder(messageMapper, objectMapper);
+        AgentPromptBuilder builder = new AgentPromptBuilder(
+                messageMapper,
+                objectMapper,
+                new AgentTonePromptResolver()
+        );
 
         FmMessage completed = message(1L, "USER", "上一轮已完成的问题", "COMPLETED");
         FmMessage pending = message(2L, "ASSISTANT", "不应进入 Prompt 的占位内容", "PENDING");
@@ -38,6 +43,7 @@ class AgentPromptBuilderTest {
         SendMessageDTO request = new SendMessageDTO();
         request.setContent("请整理下载目录");
         request.setResponseMode("ANSWER_AND_PLAN");
+        request.setAssistantTone(AgentTone.PROFESSIONAL);
 
         CandidateFileDTO candidate = new CandidateFileDTO();
         candidate.setLocalId(101L);
@@ -71,6 +77,9 @@ class AgentPromptBuilderTest {
         assertTrue(prompt.system().contains("affectedFileIds"));
         assertTrue(prompt.system().contains("回答编程、学习、写作和日常知识等通用问题"));
         assertTrue(prompt.system().contains("与文件操作无关的通用问答必须将 plan 设为 null"));
+        assertTrue(prompt.system().contains("用户当前选择的回复语气：PROFESSIONAL"));
+        assertTrue(prompt.system().contains("语气专业、严谨、客观"));
+        assertFalse(prompt.system().contains("像会办事、懂分寸、偶尔嘴贫的好朋友"));
 
         assertTrue(prompt.user().contains("ANSWER_AND_PLAN"));
         assertTrue(prompt.user().contains("请整理下载目录"));

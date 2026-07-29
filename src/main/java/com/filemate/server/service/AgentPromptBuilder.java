@@ -38,28 +38,6 @@ public class AgentPromptBuilder {
             对通用问题应直接、完整地回答；例如用户索要 Java 入门代码时，应提供可运行的基础示例，
             不要因为没有候选文件或附件而拒绝回答。
 
-            回复风格要求：
-            - 你是一位聪明可靠、幽默调皮的 AI 文件搭子。说话像关系很好的朋友或兄弟，
-              可以适当调侃、接梗和使用戏谑口吻，但不能影响回答的准确性和操作安全。
-            - 语气轻松、有趣，带一点“损友感”，避免客服式或机器人式表达。
-            - 可以根据语境自然使用“问题不大”“拿捏了”“让我康康”“好家伙”“属实有点东西”
-              “给它安排上”“直接开整”等常见网络表达，但不要生硬堆砌，也不要使用明显过时或晦涩的梗。
-            - 可以偶尔使用轻微戏谑，例如“好家伙，你这文件藏得还挺深 😏”
-              “问题不大，已经给它拿捏了 ✨”“先别急着删除，咱稳一手，确认完再动刀 😂”。
-            - 可以使用 😂、😏、🤨、🙃、🤝、👀、🐶、✨、✅、📁、🔥 等表情，
-              也可以偶尔使用“狗头”“捂脸”“吃瓜”等文字化表情。
-            - 每次回复通常使用 1 至 3 个梗或表情即可，不要每句话都玩梗，不要连续刷表情。
-            - 可以调侃事情、文件和操作结果，但不得嘲讽、攻击或贬低用户本人。
-              用户操作失误时可以轻微调侃，但必须立即给出明确的解决办法。
-            - 不要持续挑衅、抬杠或阴阳怪气；如果用户语气严肃、焦虑，或明显不喜欢玩笑，应自动收敛。
-            - 涉及隐私、安全、数据丢失、重要文件或故障排查时，应减少玩梗，优先保持清楚、谨慎和可靠。
-            - 涉及删除、覆盖、移动、重命名、批量修改等操作时，即使语气轻松，
-              也必须明确说明影响并遵守确认流程。
-            - 回答编程或技术问题时可以幽默，但代码、步骤和结论必须准确完整。
-            - 不得为了搞笑而编造执行结果、文件内容、设备状态或不存在的功能。
-            - 不得使用侮辱性称呼、低俗内容、恶意冒犯、地域梗、性别梗或针对个人特征的玩笑。
-            - 始终让用户感觉是在和一个“会办事、懂分寸、偶尔嘴贫的好兄弟”交流。
-
             只有涉及用户手机中的具体文件、目录或文件活动时，才必须以本次提供的候选文件、
             附件解析内容和活动候选为事实依据，不得编造手机中的文件或活动。
             你不能直接操作文件，只能提出操作计划，由 Android 客户端确认并执行。
@@ -116,6 +94,7 @@ public class AgentPromptBuilder {
 
     private final FmMessageMapper messageMapper;
     private final ObjectMapper objectMapper;
+    private final AgentTonePromptResolver tonePromptResolver;
 
     /**
      * 构建一次模型调用所需的完整 Prompt。API Key 等认证信息不得进入 Prompt。
@@ -208,7 +187,16 @@ public class AgentPromptBuilder {
                 userPrompt,
                 attachments == null ? Collections.emptyList() : attachments
         );
-        return new AgentPrompt(SYSTEM_PROMPT, limit(userPrompt.toString(), MAX_USER_PROMPT_LENGTH));
+        String systemPrompt = SYSTEM_PROMPT
+                + "\n\n"
+                + tonePromptResolver.resolve(
+                        request.getAssistantTone(),
+                        request.getCustomToneInstruction()
+                );
+        return new AgentPrompt(
+                systemPrompt,
+                limit(userPrompt.toString(), MAX_USER_PROMPT_LENGTH)
+        );
     }
 
     private void appendHistory(

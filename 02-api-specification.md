@@ -387,6 +387,8 @@ Agent；有关联且仍存在的文件同时放入 `candidateFiles`。后端不�
       "parentDisplayName": "Download"
     }
   ],
+  "assistantTone": "HUMOROUS",
+  "customToneInstruction": null,
   "responseMode": "ANSWER_AND_PLAN"
 }
 ```
@@ -399,10 +401,14 @@ Agent；有关联且仍存在的文件同时放入 `candidateFiles`。后端不�
 | 字段 | 必填 | 限制 | 说明 |
 |---|---:|---|---|
 | `queryPlanId` | 否 | UUID、5 分钟有效 | 第一阶段返回的计划 ID；提供后必须存在、未过期且属于当前主体 |
+| `assistantTone` | 否 | `FRIENDLY/HUMOROUS/PLAYFUL/PROFESSIONAL/CONCISE/CUSTOM` | 本次回复语气；旧客户端缺省为 `HUMOROUS` |
+| `customToneInstruction` | 否 | 最多 300 字符 | `assistantTone=CUSTOM` 时使用，仅控制表达方式 |
 
 `queryPlanId` 保持可选以兼容旧版 Android。提供后，第二阶段 Prompt 同时包含
 原始命令、已校验查询计划和实际候选文件。`contextFileIds`、`virtualCategories`
 仍属于后续扩展，当前接口尚未开放。
+
+自定义语气不能覆盖候选文件边界、危险操作确认、工具范围和结构化 JSON 输出规则。
 
 `AgentPlan.action` 的完整枚举必须固定为：
 

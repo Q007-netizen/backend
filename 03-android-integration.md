@@ -186,12 +186,24 @@ data class CandidateFileDto(
 )
 
 @Serializable
+enum class AgentTone {
+    FRIENDLY,
+    HUMOROUS,
+    PLAYFUL,
+    PROFESSIONAL,
+    CONCISE,
+    CUSTOM,
+}
+
+@Serializable
 data class SendMessageRequest(
     val clientMessageId: String,
     val content: String,
     val queryPlanId: String? = null,
     val attachmentIds: List<String> = emptyList(),
     val candidateFiles: List<CandidateFileDto> = emptyList(),
+    val assistantTone: AgentTone = AgentTone.HUMOROUS,
+    val customToneInstruction: String? = null,
     val responseMode: AgentResponseMode = AgentResponseMode.ANSWER_AND_PLAN,
 )
 ```
@@ -205,7 +217,10 @@ data class SendMessageRequest(
 - 文件正文；除非用户明确将该文件作为附件发送
 
 如果本地匹配超过 30 个，按查询计划的排序字段和方向截取；没有匹配文件时，
-Android 直接展示空结果，不调用第二阶段消息接口。
+仍可调用第二阶段消息接口，让 Agent 根据用户原始问题给出说明或处理误判后的通用问答。
+
+`assistantTone` 和 `customToneInstruction` 从本地偏好读取，每条消息携带一次；
+后端只将其用于本次回复风格，不允许它们改变文件操作及安全规则。
 
 跨轮文件指代规则：
 

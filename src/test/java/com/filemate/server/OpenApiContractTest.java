@@ -30,5 +30,7 @@ class OpenApiContractTest {
 
         assertEquals(30, candidates.get("maxItems"));
         assertNotNull(properties.get("queryPlanId"));
+        assertNotNull(properties.get("assistantTone"));
+        assertNotNull(properties.get("customToneInstruction"));
     }
 }
