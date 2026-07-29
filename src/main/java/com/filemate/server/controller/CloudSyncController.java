@@ -32,6 +32,9 @@ public class CloudSyncController {
     private final ICloudSyncService cloudSyncService;
     private final ICloudIncrementalSyncService incrementalSyncService;
 
+    /**
+     * 注册设备。
+     */
     @PostMapping("/devices")
     public ApiEnvelope<DeviceSyncStateVO> register(
             @Valid @RequestBody DeviceRegistrationDTO request,
@@ -43,6 +46,9 @@ public class CloudSyncController {
         );
     }
 
+    /**
+     * 获取设备的同步状态。
+     */
     @GetMapping("/devices/{deviceId}/sync-state")
     public ApiEnvelope<DeviceSyncStateVO> state(
             @PathVariable String deviceId,
@@ -54,6 +60,9 @@ public class CloudSyncController {
         );
     }
 
+    /**
+     * 开始 Baseline 同步。
+     */
     @PostMapping("/sync/baseline/start")
     public ApiEnvelope<DeviceSyncStateVO> start(
             @Valid @RequestBody BaselineStartDTO request,

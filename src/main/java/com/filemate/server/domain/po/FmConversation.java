@@ -27,7 +27,7 @@ public class FmConversation {
 
     private String status;
 
-    private String summaryText;
+    private String summaryText;// 对话摘要
 
     private Integer messageCount;
 

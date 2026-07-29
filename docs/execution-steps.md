@@ -241,8 +241,9 @@ flowchart LR
 - [ ] 11.9 Android 实现重命名名称校验、扩展名提醒和同名冲突处理
 - [x] 11.10 Android 将 Agent 删除限制为 `moveToTrash`，禁止永久删除
 - [x] 11.11 Android `MOVE` 计划接入 SAF 目录选择器，不接收后端 URI
-- [ ] 11.12 实现统一 Agent 操作确认卡片和逐项错误映射
-  - 当前进度：统一确认卡片已完成；仍需把 Android 异常映射为稳定的逐项错误码。
+- [x] 11.12 实现统一 Agent 操作确认卡片和逐项错误映射
+  - Android 已将文件提供方、SAF、Shizuku 和本地文件系统异常统一映射为稳定业务错误码。
+  - 批量执行完成后按文件展示可读失败原因，不向会话和后端透传底层异常类名或本机路径。
 
 **检查点**：
 - [ ] 纯文本 SSE 流式返回正常
@@ -313,7 +314,7 @@ flowchart LR
 - [x] 5.5 实现批次幂等、同版本哈希冲突、完成时数量与摘要校验
 - [x] 5.6 Room 4 → 5：稳定 `fileUid`、`activityUid`、`sync_state`、`sync_outbox`
 - [x] 5.7 四种扫描器保留旧 `fileUid`，旧数据库迁移不清空收藏和备注
-- [x] 5.8 Android WorkManager 联网后台上传，复用 JWT 自动刷新并指数退避
+- [x] 5.8 Android WorkManager 联网后台上传，复用 JWT 自动刷新、指数退避并自动续轮排空 Outbox
 - [x] 5.9 同步 DTO 排除 URI、绝对路径、文件正文、备注和文件内容哈希
 - [x] 5.10 后端 Maven compile 与 Android `compileDebugKotlin` 通过
 - [x] 5.11 将收藏、重命名、移动、删除、恢复和扫描变化原子写入 Outbox

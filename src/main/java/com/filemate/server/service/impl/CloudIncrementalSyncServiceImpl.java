@@ -287,6 +287,9 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         }
         if (stored != null && version == valueOrZero(stored.getClientVersion())) {
             if (delete && stored.getDeletedAt() != null) return ApplyResult.ignored();
+            if (!delete && sameActivityPayload(stored, payload)) {
+                return ApplyResult.ignored();
+            }
             return ApplyResult.conflict("同一活动版本收到不同变更");
         }
         if (delete) {
@@ -299,6 +302,9 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         }
 
         String fileUid = optionalString(payload, "fileUid", 36);
+        if (fileUid != null) {
+            requirePayloadUuid(fileUid, "fileUid");
+        }
         FmCloudFileIndex file = fileUid == null ? null : findFile(device.getId(), fileUid);
         String action = requiredEnum(payload, "actionType", Set.of(
                 "NEW", "MODIFIED", "OPENED", "FAVORITED", "UNFAVORITED", "PROCESSED",
@@ -346,6 +352,9 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         }
         if (stored != null && version == valueOrZero(stored.getClientVersion())) {
             if (delete && stored.getDeletedAt() != null) return ApplyResult.ignored();
+            if (!delete && sameCategoryPayload(stored, payload)) {
+                return ApplyResult.ignored();
+            }
             return ApplyResult.conflict("同一分类版本收到不同变更");
         }
         if (delete) {
@@ -390,6 +399,8 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         requireOnlyKeys(payload, CATEGORY_FILE_KEYS);
         String categoryUid = requiredString(payload, "categoryUid", 36);
         String fileUid = requiredString(payload, "fileUid", 36);
+        requirePayloadUuid(categoryUid, "categoryUid");
+        requirePayloadUuid(fileUid, "fileUid");
         boolean assigned = requiredBoolean(payload, "assigned");
         if (assigned != "UPSERT".equals(change.getOperationType())) {
             throw new PayloadException(
@@ -489,6 +500,36 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         );
     }
 
+    private boolean sameActivityPayload(
+            FmCloudFileActivity stored,
+            Map<String, Object> payload
+    ) {
+        String detail = optionalString(payload, "detail", 500);
+        return Objects.equals(stored.getActivityUid(), requiredString(payload, "activityUid", 36))
+                && Objects.equals(stored.getFileUidSnapshot(), optionalString(payload, "fileUid", 36))
+                && Objects.equals(stored.getFileNameSnapshot(), requiredString(payload, "fileName", 255))
+                && Objects.equals(stored.getActionType(), requiredString(payload, "actionType", 32))
+                && Objects.equals(stored.getSourceType(), requiredString(payload, "sourceType", 20))
+                && Objects.equals(stored.getDetail(), detail == null ? "" : detail)
+                && Objects.equals(
+                        stored.getOccurredAtMillis(),
+                        requiredLong(payload, "occurredAtMillis", Long.MIN_VALUE)
+                )
+                && stored.getDeletedAt() == null;
+    }
+
+    private boolean sameCategoryPayload(
+            FmCloudVirtualCategory stored,
+            Map<String, Object> payload
+    ) {
+        return Objects.equals(stored.getCategoryUid(), requiredString(payload, "categoryUid", 36))
+                && Objects.equals(stored.getName(), requiredString(payload, "name", 120))
+                && Objects.equals(stored.getColorToken(), optionalString(payload, "colorToken", 32))
+                && Objects.equals(stored.getIconToken(), optionalString(payload, "iconToken", 32))
+                && Objects.equals(stored.getSortOrder(), optionalInt(payload, "sortOrder", 0))
+                && stored.getDeletedAt() == null;
+    }
+
     private void verifyDuplicate(FmSyncChangeLog prior, SyncChangesDTO.Change change) {
         boolean matches = prior.getClientSequence() == change.getClientSequence()
                 && Objects.equals(prior.getEntityType(), change.getEntityType())
@@ -533,13 +574,17 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
     }
 
     private void requireSameUid(String outer, String inner) {
-        try {
-            UUID.fromString(inner);
-        } catch (RuntimeException ex) {
-            throw new PayloadException("SYNC_PAYLOAD_INVALID", "payload uid 必须是 UUID");
-        }
+        requirePayloadUuid(inner, "payload uid");
         if (!Objects.equals(outer, inner)) {
             throw new PayloadException("SYNC_PAYLOAD_INVALID", "entityUid 与 payload 身份不一致");
+        }
+    }
+
+    private void requirePayloadUuid(String value, String field) {
+        try {
+            UUID.fromString(value);
+        } catch (RuntimeException ex) {
+            throw new PayloadException("SYNC_PAYLOAD_INVALID", field + " 必须是 UUID");
         }
     }
 

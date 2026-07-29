@@ -69,6 +69,8 @@ class AgentPromptBuilderTest {
         assertTrue(prompt.system().contains("MOVE_TO_TRASH"));
         assertTrue(prompt.system().contains("requiresConfirmation"));
         assertTrue(prompt.system().contains("affectedFileIds"));
+        assertTrue(prompt.system().contains("回答编程、学习、写作和日常知识等通用问题"));
+        assertTrue(prompt.system().contains("与文件操作无关的通用问答必须将 plan 设为 null"));
 
         assertTrue(prompt.user().contains("ANSWER_AND_PLAN"));
         assertTrue(prompt.user().contains("请整理下载目录"));
