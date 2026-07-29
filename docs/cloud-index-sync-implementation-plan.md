@@ -17,7 +17,7 @@
 - [ ] 固定账号登录后能够注册当前 Android 设备。
 - [ ] Android 能把现有文件索引作为基线分批上传到 MySQL。
 - [ ] 首次基线不会进入收件箱，也不会生成“新增文件”活动。
-- [ ] 新增、修改、收藏、重命名、移动、删除和虚拟分类变化能够离线入队。
+- [x] 新增、修改、收藏、重命名、移动、删除和虚拟分类变化能够离线入队。
 - [ ] 手机恢复联网后能够把 Outbox 变化增量同步到后端。
 - [ ] 后端能直接查询云端文件、时间线和虚拟分类。
 - [ ] Agent 能根据云端索引返回文件卡片。
@@ -396,9 +396,10 @@ filemate:
 - [x] `file_activities` 新增非空、唯一的 `activityUid`，并保存可选 `fileUid`。
 - [x] 新建 `sync_state`：设备 ID、generation ID、序号、基线状态、最近同步时间。
 - [x] 新建 `sync_outbox`：待上传实体、操作、版本、重试次数和错误。
-- [ ] 建议把虚拟分类从 SharedPreferences 迁移到 Room：
-  - `virtual_categories`
-  - `virtual_category_files`
+- [x] 虚拟分类已从 SharedPreferences 迁移到 Room：
+  - `custom_categories`
+  - `custom_category_files`
+  - 旧 JSON 在首次升级时幂等导入，成员关系由本地 `fileId` 转换为稳定 `fileUid`
 - [ ] `agent_message_files` 逐步从 `fileId` 改为 `fileUid`，兼容旧记录。
 
 迁移要求：
@@ -423,8 +424,8 @@ filemate:
 - [x] 后续新增、修改、删除和用户操作写入增量 Outbox。
 - [x] 重复扫描同一文件不得生成重复 Outbox。
 
-当前 Android MVP 已覆盖文件、活动和虚拟分类 Outbox；本地业务写入与 Outbox
-目前是同一协程内的顺序写入，尚未合并为同一个 Room 数据库事务，此项保留为联调后的可靠性加固任务。
+当前 Android MVP 已覆盖文件、活动和虚拟分类 Outbox；文件操作、扫描、分类及分类成员变化
+均与 Outbox 写入处于同一个 Room 数据库事务。
 
 ### A3：网络协议与后台同步
 
