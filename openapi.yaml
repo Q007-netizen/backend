@@ -18,6 +18,7 @@ tags:
   - name: Conversation
   - name: Attachment
   - name: Agent
+  - name: CloudSync
 
 paths:
   /auth/login:
@@ -470,6 +471,101 @@ paths:
         '200':
           $ref: '#/components/responses/EmptySuccess'
 
+  /devices:
+    post:
+      tags: [CloudSync]
+      summary: 注册或恢复当前账号的 Android 同步设备
+      operationId: registerSyncDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeviceRegistrationRequest'}
+      responses:
+        '200':
+          description: 设备同步状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceSyncStateEnvelope'}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /devices/{deviceId}/sync-state:
+    get:
+      tags: [CloudSync]
+      summary: 获取设备当前基线和增量检查点
+      operationId: getDeviceSyncState
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 设备同步状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceSyncStateEnvelope'}
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /sync/baseline/start:
+    post:
+      tags: [CloudSync]
+      summary: 开始或恢复文件元数据基线上传
+      operationId: startFileIndexBaseline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BaselineStartRequest'}
+      responses:
+        '200':
+          description: 基线上传状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceSyncStateEnvelope'}
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /sync/baseline/files:
+    post:
+      tags: [CloudSync]
+      summary: 幂等上传一批脱敏文件元数据
+      operationId: uploadFileIndexBaselineBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BaselineFilesRequest'}
+      responses:
+        '200':
+          description: 批次接收结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BaselineBatchEnvelope'}
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /sync/baseline/complete:
+    post:
+      tags: [CloudSync]
+      summary: 校验数量和摘要并完成文件元数据基线
+      operationId: completeFileIndexBaseline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BaselineCompleteRequest'}
+      responses:
+        '200':
+          description: 已完成的设备同步状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceSyncStateEnvelope'}
+        '409':
+          $ref: '#/components/responses/Conflict'
+
 security:
   - bearerAuth: []
 
@@ -532,6 +628,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: 当前主体不允许执行该操作
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
     Conflict:
       description: 当前资源状态不允许操作
       content:
@@ -580,7 +682,7 @@ components:
         deviceName: {type: string, maxLength: 120}
     AuthTokens:
       type: object
-      required: [tokenType, accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn, principalType, displayName, usesServerAiKey]
+      required: [tokenType, accessToken, accessTokenExpiresIn, refreshToken, refreshTokenExpiresIn, principalType, principalId, displayName, usesServerAiKey]
       properties:
         tokenType: {type: string, const: Bearer}
         accessToken: {type: string, writeOnly: true}
@@ -588,6 +690,7 @@ components:
         refreshToken: {type: string, writeOnly: true}
         refreshTokenExpiresIn: {type: integer, example: 2592000}
         principalType: {$ref: '#/components/schemas/PrincipalType'}
+        principalId: {type: integer, format: int64, minimum: 1}
         displayName: {type: string}
         usesServerAiKey: {type: boolean}
     AuthTokensEnvelope:
@@ -606,6 +709,98 @@ components:
         principalType: {$ref: '#/components/schemas/PrincipalType'}
         displayName: {type: string}
         usesServerAiKey: {type: boolean}
+
+    DeviceRegistrationRequest:
+      type: object
+      required: [deviceId, generationId, deviceName, platform, appVersion]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        deviceName: {type: string, maxLength: 120}
+        platform: {type: string, const: ANDROID}
+        appVersion: {type: string, maxLength: 40}
+    DeviceSyncState:
+      type: object
+      required: [deviceId, generationId, baselineStatus, expectedFileCount, receivedFileCount, lastClientSequence, lastServerRevision]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        baselineStatus: {type: string, enum: [NOT_STARTED, UPLOADING, COMPLETED, FAILED]}
+        expectedFileCount: {type: integer, format: int64, minimum: 0}
+        receivedFileCount: {type: integer, format: int64, minimum: 0}
+        lastClientSequence: {type: integer, format: int64, minimum: 0}
+        lastServerRevision: {type: integer, format: int64, minimum: 0}
+        lastSyncAt: {type: [string, 'null'], format: date-time}
+    DeviceSyncStateEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/DeviceSyncState'}
+    BaselineStartRequest:
+      type: object
+      required: [deviceId, generationId, expectedFileCount, expectedDigest]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        expectedFileCount: {type: integer, format: int64, minimum: 0}
+        expectedDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+    BaselineFileItem:
+      type: object
+      description: 仅包含 Agent 查询所需元数据；禁止 URI、路径、正文、备注和文件内容哈希。
+      required: [fileUid, localFileId, displayName, category, sizeBytes, modifiedAtMillis, discoveredAtMillis, sourceType, favorite, processed, metadataHash, clientVersion]
+      properties:
+        fileUid: {type: string, format: uuid}
+        localFileId: {type: integer, format: int64}
+        displayName: {type: string, maxLength: 255}
+        extension: {type: [string, 'null'], maxLength: 24}
+        mimeType: {type: [string, 'null'], maxLength: 160}
+        category:
+          type: string
+          enum: [DOCUMENT, PDF, WORD, EXCEL, PPT, TEXT, IMAGE, VIDEO, AUDIO, ARCHIVE, APK, CODE, OTHER]
+        sizeBytes: {type: integer, format: int64, minimum: 0}
+        modifiedAtMillis: {type: integer, format: int64}
+        discoveredAtMillis: {type: integer, format: int64}
+        sourceType:
+          type: string
+          enum: [QQ, DOWNLOADS, DOCUMENTS, MEDIA_STORE, SAF, SHIZUKU, OTHER]
+        parentDisplayName: {type: [string, 'null'], maxLength: 120}
+        favorite: {type: boolean}
+        processed: {type: boolean}
+        metadataHash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        clientVersion: {type: integer, format: int64, minimum: 1}
+    BaselineFilesRequest:
+      type: object
+      required: [deviceId, generationId, batchId, files]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        batchId: {type: string, format: uuid}
+        files:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/BaselineFileItem'}
+    BaselineCompleteRequest:
+      type: object
+      required: [deviceId, generationId]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+    BaselineBatch:
+      type: object
+      required: [batchId, acceptedCount, receivedFileCount, duplicate]
+      properties:
+        batchId: {type: string, format: uuid}
+        acceptedCount: {type: integer, minimum: 0, maximum: 100}
+        receivedFileCount: {type: integer, format: int64, minimum: 0}
+        duplicate: {type: boolean}
+    BaselineBatchEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/BaselineBatch'}
 
     CreateConversationRequest:
       type: object

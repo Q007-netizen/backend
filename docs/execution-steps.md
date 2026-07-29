@@ -302,6 +302,29 @@ flowchart LR
 
 ---
 
+## 阶段 5：本地数据库与云端数据库同步
+
+**目标**：Room 保持真实文件状态，MySQL 保存可供 Agent 查询的脱敏元数据副本。
+
+- [x] 5.1 新增 V4 云端文件索引表和 V5 基线会话/批次幂等表
+- [x] 5.2 登录与刷新响应返回 `principalId`，Android 生成账号隔离的稳定设备 UUID
+- [x] 5.3 实现设备注册和设备同步状态接口
+- [x] 5.4 实现基线 `start/files/complete`，每批最多 100 条
+- [x] 5.5 实现批次幂等、同版本哈希冲突、完成时数量与摘要校验
+- [x] 5.6 Room 4 → 5：稳定 `fileUid`、`activityUid`、`sync_state`、`sync_outbox`
+- [x] 5.7 四种扫描器保留旧 `fileUid`，旧数据库迁移不清空收藏和备注
+- [x] 5.8 Android WorkManager 联网后台上传，复用 JWT 自动刷新并指数退避
+- [x] 5.9 同步 DTO 排除 URI、绝对路径、文件正文、备注和文件内容哈希
+- [x] 5.10 后端 Maven compile 与 Android `compileDebugKotlin` 通过
+- [ ] 5.11 将收藏、重命名、移动、删除、恢复和扫描变化原子写入 Outbox
+- [ ] 5.12 实现后端增量 `/sync/changes`、严格序号和服务端 revision
+- [ ] 5.13 把虚拟分类及关系迁移到 Room 并接入基线/增量同步
+- [ ] 5.14 增加“我的”页面云端索引开关和同步状态提示
+- [ ] 5.15 将 Agent 查询切换为云端索引，并保留本地两阶段查询降级
+- [ ] 5.16 使用实际 MySQL 和固定账号完成一次端到端基线联调
+
+---
+
 ## 每日执行规范
 
 1. 开始工作前，在 `dev-logs/` 创建当日日志文件（格式：`YYYY-MM-DD.md`）

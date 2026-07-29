@@ -123,11 +123,11 @@ B7 大部分增强延期，B8 只执行核心功能回归。完整版本仍预�
 
 目标：在编写 Service 前固定 Android 与后端共同使用的身份和版本规则。
 
-- [ ] 确认 `deviceId`、`generationId`、`fileUid`、`activityUid`、`clientChangeId` 均使用 UUID。
+- [x] 确认 `deviceId`、`generationId`、`fileUid`、`activityUid`、`clientChangeId` 均使用 UUID。
 - [ ] 确认 `clientSequence` 在同一 `deviceId + generationId` 内从 1 严格递增。
-- [ ] 确认单批最多 100 个变更，请求体建议不超过 1 MB。
-- [ ] 确认客户端时间使用 Unix 毫秒，数据库审计时间使用 UTC `DATETIME(3)`。
-- [ ] 固定冲突规则：高 `clientVersion` 覆盖低版本；相同版本不同哈希返回冲突。
+- [x] 确认单批最多 100 个变更，请求体建议不超过 1 MB。
+- [x] 确认客户端时间使用 Unix 毫秒，数据库审计时间使用 UTC `DATETIME(3)`。
+- [x] 固定冲突规则：高 `clientVersion` 覆盖低版本；相同版本不同哈希返回冲突。
 - [ ] 固定墓碑保留期，建议文件和关系墓碑 90 天、同步日志 30 天。
 
 交付物：
@@ -144,8 +144,8 @@ B7 大部分增强延期，B8 只执行核心功能回归。完整版本仍预�
 
 新增 MyBatis-Plus PO/Mapper：
 
-- [ ] `FmClientDevice`
-- [ ] `FmCloudFileIndex`
+- [x] `FmClientDevice`
+- [x] `FmCloudFileIndex`
 - [ ] `FmMessageFileRef`
 - [ ] `FmCloudFileActivity`
 - [ ] `FmCloudVirtualCategory`
@@ -156,7 +156,7 @@ B7 大部分增强延期，B8 只执行核心功能回归。完整版本仍预�
 
 - [ ] `FmAgentPlanItem` 增加 `deviceId`、`fileUid`。
 - [ ] 所有查询必须从当前认证主体拥有的 `fm_client_device` 开始限定范围。
-- [ ] 禁止 Controller 直接调用 Mapper。
+- [x] 禁止 Controller 直接调用 Mapper。
 
 验收：
 
@@ -190,10 +190,10 @@ POST /api/v1/devices/{deviceId}/revoke
 后端任务：
 
 - [ ] 按当前账号或游客创建/恢复设备。
-- [ ] 同一 `deviceId` 不允许被另一个主体占用。
-- [ ] 发现新的 `generationId` 时进入 `NOT_STARTED`，但不能立即删除旧代次索引。
-- [ ] 设备撤销后拒绝同步和 Agent 文件操作。
-- [ ] 返回服务端 `lastClientSequence`、`lastServerRevision` 和基线状态。
+- [x] 同一 `deviceId` 不允许被另一个主体占用。
+- [x] 发现新的 `generationId` 时进入 `NOT_STARTED`，但不能立即删除旧代次索引。
+- [x] 设备撤销后拒绝同步；Agent 云端文件操作将在 B6 接入后复用该校验。
+- [x] 返回服务端 `lastClientSequence`、`lastServerRevision` 和基线状态。
 
 ### 阶段 B3：首次基线同步（2 天）
 
@@ -208,14 +208,14 @@ POST /api/v1/sync/baseline/complete
 
 处理规则：
 
-- [ ] `start` 将设备状态切换为 `UPLOADING`。
-- [ ] 文件按 100 条分批 UPSERT，全部记录写入 `first_seen_kind=BASELINE`。
-- [ ] 基线阶段不创建 `NEW` 类型云端时间线。
+- [x] `start` 将设备状态切换为 `UPLOADING`。
+- [x] 文件按 100 条分批 UPSERT，全部记录写入 `first_seen_kind=BASELINE`。
+- [x] 基线阶段不创建 `NEW` 类型云端时间线。
 - [ ] 分类和分类文件关系在文件基线后上传。
-- [ ] 每批使用 `batchId` 幂等；重复请求返回第一次结果。
-- [ ] `complete` 校验批次数量和摘要哈希后切换为 `COMPLETED`。
-- [ ] 只有 `complete` 成功后，才能把旧 generation 中未出现的索引标记为墓碑。
-- [ ] 上传中断时允许从服务端已确认批次继续，不能要求全部重传。
+- [x] 每批使用 `batchId` 幂等；重复请求返回第一次结果。
+- [x] `complete` 校验文件数量和摘要哈希后切换为 `COMPLETED`。
+- [x] 只有 `complete` 成功后，才能把旧 generation 中未出现的索引标记为墓碑。
+- [x] 上传中断时允许用稳定 `batchId` 重试，服务端跳过已确认批次。
 
 验收：
 
@@ -383,10 +383,10 @@ filemate:
 
 数据变化：
 
-- [ ] `files` 新增非空、唯一的 `fileUid`。
-- [ ] `file_activities` 新增非空、唯一的 `activityUid`，并保存可选 `fileUid`。
-- [ ] 新建 `sync_state`：设备 ID、generation ID、序号、基线状态、最近同步时间。
-- [ ] 新建 `sync_outbox`：待上传实体、操作、版本、重试次数和错误。
+- [x] `files` 新增非空、唯一的 `fileUid`。
+- [x] `file_activities` 新增非空、唯一的 `activityUid`，并保存可选 `fileUid`。
+- [x] 新建 `sync_state`：设备 ID、generation ID、序号、基线状态、最近同步时间。
+- [x] 新建 `sync_outbox`：待上传实体、操作、版本、重试次数和错误。
 - [ ] 建议把虚拟分类从 SharedPreferences 迁移到 Room：
   - `virtual_categories`
   - `virtual_category_files`
@@ -394,10 +394,10 @@ filemate:
 
 迁移要求：
 
-- [ ] 升级时为全部现有文件生成 UUID。
-- [ ] 同一条文件记录后续扫描更新时必须保留原 `fileUid`。
-- [ ] 数据库被清空或重建时生成新的 `generationId`。
-- [ ] 不允许使用破坏性迁移清空用户收藏、备注、分类和历史卡片。
+- [x] 升级时为全部现有文件生成 UUID。
+- [x] 同一条文件记录后续扫描更新时必须保留原 `fileUid`。
+- [x] 数据库被清空或重建时生成新的 `generationId`。
+- [x] 不使用破坏性迁移，保留用户收藏、备注、分类和历史卡片。
 
 ### A2：本地事务与 Outbox
 
@@ -427,12 +427,12 @@ filemate:
 
 要求：
 
-- [ ] 使用 WorkManager 在联网时批量同步。
+- [x] 使用 WorkManager 在联网时批量同步。
 - [ ] App 回到前台时只触发轻量同步，不阻塞主界面。
-- [ ] 指数退避重试，401 复用现有自动刷新 Token。
-- [ ] 同一时刻只允许一个同步 Worker。
-- [ ] Wi-Fi/移动网络策略可配置，但元数据同步默认允许任意网络。
-- [ ] 不上传 URI、绝对路径或文件正文。
+- [x] 指数退避重试，401 复用现有自动刷新 Token。
+- [x] 同一时刻只允许一个同步 Worker。
+- [x] 元数据同步默认允许任意已连接网络。
+- [x] 不上传 URI、绝对路径或文件正文。
 
 ### A4：Agent 文件身份与操作校验
 
