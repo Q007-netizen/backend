@@ -14,7 +14,7 @@ import java.util.List;
 public class SendMessageDTO {
 
     @NotBlank
-    @Pattern(regexp = "^[0-9a-fA-F-]{36}$", message = "必须是 UUID")
+    @Pattern(regexp = "^[0-9a-fA-F-]{36}$", message = "必须是 UUID") //regexp = "^[0-9a-fA-F-]{36}$"意思是匹配一个长度为36的字符串，且只包含0-9、a-f、A-F和连字符“-”，即UUID的标准格式。
     private String clientMessageId;// 客户端消息 ID，必须是 UUID
 
     @NotBlank
@@ -24,7 +24,7 @@ public class SendMessageDTO {
     @Size(max = 5)
     private List<
             @NotBlank
-            @Pattern(regexp = "^[0-9a-fA-F-]{36}$", message = "附件 ID 必须是 UUID")
+            @Pattern(regexp = "^[0-9a-fA-F-]{36}$", message = "附件 ID 必须是 UUID")//message = "附件 ID 必须是 UUID"作用是当验证失败时，返回的错误信息。
             String> attachmentIds = new ArrayList<>();// 附件 ID
 
     @Size(max = 30)
@@ -43,14 +43,14 @@ public class SendMessageDTO {
                     + "[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
             message = "查询计划 ID 必须是合法 UUID"
     )
-    private String queryPlanId;
+    private String queryPlanId;// 查询计划 ID
 
     @Pattern(
             regexp = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-"
                     + "[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
             message = "活动查询计划 ID 必须是合法 UUID"
     )
-    private String activityQueryPlanId;
+    private String activityQueryPlanId;// 活动查询计划 ID
 
     /**
      * 由客户端为本次回复选择的表达风格；默认值兼容尚未传递该字段的旧客户端。
@@ -58,7 +58,7 @@ public class SendMessageDTO {
     private AgentTone assistantTone = AgentTone.HUMOROUS;
 
     @Size(max = 300)
-    private String customToneInstruction;
+    private String customToneInstruction;// 自定义表达风格指令
 
     @NotBlank
     @Pattern(

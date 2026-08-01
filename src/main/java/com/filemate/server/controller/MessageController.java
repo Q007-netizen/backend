@@ -11,6 +11,7 @@ import com.filemate.server.service.IAgentMessageService;
 import com.filemate.server.service.IMessageService;
 import com.filemate.server.utils.RequestContext;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -25,25 +26,26 @@ import java.util.concurrent.ScheduledExecutorService;
  */
 @RestController
 @RequestMapping("/api/v1/conversations/{conversationId}/messages")
+@RequiredArgsConstructor
 public class MessageController {
 
     private final IMessageService messageService;
     private final IAgentMessageService agentMessageService;
     private final Executor agentTaskExecutor;
     private final ScheduledExecutorService agentHeartbeatScheduler;
-
-    public MessageController(
-            IMessageService messageService,
-            IAgentMessageService agentMessageService,
-            @Qualifier("agentTaskExecutor") Executor agentTaskExecutor,
-            @Qualifier("agentHeartbeatScheduler")
-            ScheduledExecutorService agentHeartbeatScheduler
-    ) {
-        this.messageService = messageService;
-        this.agentMessageService = agentMessageService;
-        this.agentTaskExecutor = agentTaskExecutor;
-        this.agentHeartbeatScheduler = agentHeartbeatScheduler;
-    }
+//构造器注入
+//    public MessageController(
+//            IMessageService messageService,
+//            IAgentMessageService agentMessageService,
+//            @Qualifier("agentTaskExecutor") Executor agentTaskExecutor,
+//            @Qualifier("agentHeartbeatScheduler")
+//            ScheduledExecutorService agentHeartbeatScheduler
+//    ) {
+//        this.messageService = messageService;
+//        this.agentMessageService = agentMessageService;
+//        this.agentTaskExecutor = agentTaskExecutor;
+//        this.agentHeartbeatScheduler = agentHeartbeatScheduler;
+//    }
 
     /**
      * 分页获取消息列表。
@@ -64,7 +66,7 @@ public class MessageController {
      */
     @PostMapping
     public ApiEnvelope<AgentResponseVO> send(
-            @PathVariable String conversationId,
+            @PathVariable String conversationId,// 对话 ID
             @Valid @RequestBody SendMessageDTO request,
             @RequestHeader(value = "X-DeepSeek-Api-Key", required = false) String deepSeekApiKey,
             Authentication auth
@@ -126,6 +128,17 @@ public class MessageController {
         return emitter;
     }
 
+    /**
+     * 聊天(测试)
+     */
+    @PostMapping("/chat")
+    public String chat(String question,
+                       @PathVariable String conversationId,
+                       Authentication auth,
+                       @RequestHeader(value = "X-DeepSeek-Api-Key", required = false) String deepSeekApiKey,
+                       Long deviceId) {
+        return agentMessageService.chat(question, conversationId, deviceId, getPrincipalType(auth),deepSeekApiKey);
+    }
     // ===== 内部方法 =====
 
     private Long getPrincipalId(Authentication auth) {

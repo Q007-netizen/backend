@@ -8,6 +8,7 @@ import com.filemate.server.domain.po.FmAttachment;
 import com.filemate.server.domain.po.FmConversation;
 import com.filemate.server.domain.po.FmMessage;
 import com.filemate.server.mapper.FmMessageMapper;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -91,6 +92,10 @@ public class AgentPromptBuilder {
               createIfMissing 必须为 false。
             当信息不足或没有合适候选文件时，不得猜测文件 ID，应返回说明并将 plan 设为 null。
             """;
+    // 获取系统指令
+    public static String getSystemPromptTemplate() {
+        return SYSTEM_PROMPT;
+    }
 
     private final FmMessageMapper messageMapper;
     private final ObjectMapper objectMapper;
@@ -136,6 +141,11 @@ public class AgentPromptBuilder {
         );
     }
 
+    public String build() {
+        String systemPrompt = SYSTEM_PROMPT
+                + "\n\n";
+        return systemPrompt;
+    }
     public AgentPrompt build(
             FmConversation conversation,
             Long currentUserMessageId,
@@ -194,13 +204,13 @@ public class AgentPromptBuilder {
                         request.getCustomToneInstruction()
                 );
         return new AgentPrompt(
-                systemPrompt,
-                limit(userPrompt.toString(), MAX_USER_PROMPT_LENGTH)
+                systemPrompt, // 系统提示
+                limit(userPrompt.toString(), MAX_USER_PROMPT_LENGTH) // 限制长度，避免模型崩溃
         );
     }
 
     private void appendHistory(
-            StringBuilder prompt,
+            StringBuilder prompt, // 用于构建用户提示的字符串构建器
             Long conversationId,
             Long currentUserMessageId
     ) {

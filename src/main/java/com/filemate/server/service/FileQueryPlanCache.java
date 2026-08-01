@@ -116,8 +116,11 @@ public class FileQueryPlanCache {
     public record ResolvedQueryPlan(FileQueryPlanVO plan, String originalContent) {
     }
 
+    /**
+     * 缓存条目。
+     */
     private record Entry(
-            String owner,
+            String owner, // 所有者
             String originalContent,
             FileQueryPlanVO plan,
             Instant expiresAt

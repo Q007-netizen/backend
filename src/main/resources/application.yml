@@ -59,6 +59,10 @@ filemate:
   agent:
     query-plan-ttl-seconds: ${FILEMATE_QUERY_PLAN_TTL_SECONDS:300}
     query-planner-timeout-seconds: ${FILEMATE_QUERY_PLANNER_TIMEOUT_SECONDS:20}
+    system-messages:
+      route: classpath:txt/route-agent-system-message.txt
+      chat: classpath:txt/chat-agent-system-message.txt
+      find: classpath:txt/find-agent-system-message.txt
   cors-origins: ${FILEMATE_CORS_ORIGINS:}
 
 management:

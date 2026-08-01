@@ -242,7 +242,7 @@ class AuthFlowIntegrationTest {
                 conversationId,
                 UUID.randomUUID().toString(),
                 "chunk-test.txt",
-                "text/plain",
+                "txt/plain",
                 content.getBytes(StandardCharsets.UTF_8),
                 userId,
                 "ACCOUNT"
@@ -543,7 +543,7 @@ class AuthFlowIntegrationTest {
 
     private AttachmentContentParser.AttachmentParseResult readyResult(String text) {
         return new AttachmentContentParser.AttachmentParseResult(
-                "text/plain", "READY", text, null, null);
+                "txt/plain", "READY", text, null, null);
     }
 
     private String attachmentStatus(long attachmentId) {

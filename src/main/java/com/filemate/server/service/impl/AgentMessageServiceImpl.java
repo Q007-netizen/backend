@@ -80,44 +80,45 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
 
     @Override
     public AgentResponseVO send(
-            String conversationId,
-            SendMessageDTO request,
-            String deepSeekApiKey,
-            Long principalId,
-            String principalType
+            String conversationId, // 会话 ID
+            SendMessageDTO request, // 用户请求
+            String deepSeekApiKey, // API 密钥
+            Long principalId, // 登录用户
+            String principalType // 登录用户类型
     ) {
         RequestResolution resolution = resolveRequest(
-                conversationId, request, principalId, principalType);
-        if (resolution.replayedResponse() != null) {
+                conversationId, request, principalId, principalType);//解析用户请求
+        if (resolution.replayedResponse() != null) { // 如果请求被重放，则返回重放的响应
             return resolution.replayedResponse();
         }
-        PreparedRequest prepared = resolution.preparedRequest();
-        long startedAt = System.nanoTime();
+        PreparedRequest prepared = resolution.preparedRequest(); // 准备请求
+        long startedAt = System.nanoTime();// 开始计时
         try {
+            // 创建 ChatClient
             ChatClient chatClient = clientFactory.create(
-                    principalType,
-                    deepSeekApiKey,
-                    prepared.conversation().getModel()
+                    principalType, // 登录用户类型
+                    deepSeekApiKey, // API 密钥
+                    prepared.conversation().getModel() // 模型
             );
-            AgentPromptBuilder.AgentPrompt prompt = promptBuilder.build(
-                    prepared.conversation(),
+            AgentPromptBuilder.AgentPrompt prompt = promptBuilder.build( // 构建提示
+                    prepared.conversation(), // 会话
                     prepared.userMessage().getId(),
                     request,
-                    prepared.candidates(),
+                    prepared.candidates(), // 候选文件
                     prepared.attachments(),
                     prepared.queryPlan(),
-                    prepared.activityCandidates(),
-                    prepared.activityQueryPlan()
+                    prepared.activityCandidates(), // 活动查询计划
+                    prepared.activityQueryPlan()  // 活动查询计划
             );
-            String rawOutput = chatClient.prompt()
+            String rawOutput = chatClient.prompt()// 调用 DeepSeek API
                     // 固定账号客户端是单例，模型参数必须在每次请求上覆盖。
-                    .options(clientFactory.requestOptions(prepared.conversation().getModel()))
+                    .options(clientFactory.requestOptions(prepared.conversation().getModel())) // 覆盖模型参数
                     .system(prompt.system())
-                    .user(prompt.user())
+                    .user(prompt.user()) // 提示
                     .call()
                     .content();
             return completeSuccess(
-                    prepared, request, rawOutput, principalId, principalType, startedAt);
+                    prepared, request, rawOutput, principalId, principalType, startedAt);// 处理成功响应
         } catch (BusinessException ex) {
             handleBusinessFailure(prepared, principalId, principalType, startedAt, ex);
             throw ex;
@@ -207,24 +208,40 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
         }
     }
 
+    /**
+     * 聊天（测试）。
+     */
+    @Override
+    public String chat(String question, String conversationId, Long principalId, String principalType) {
+        return "";
+    }
+
+    /**
+     * 创建一个请求准备对象。
+     */
     private RequestResolution resolveRequest(
             String conversationId,
             SendMessageDTO request,
-            Long principalId,
-            String principalType
+            Long principalId,// 登录用户
+            String principalType // 登录用户类型
     ) {
+        //查会话是否存在、是否属于当前用户、状态是否为 ACTIVE
         FmConversation conversation = findConversation(conversationId, principalId, principalType);
-        String requestFingerprint = requestFingerprint(request);
+        String requestFingerprint = requestFingerprint(request); // 请求指纹
+        //查幂等缓存——同一个 clientMessageId 是否已经处理过
         AgentMessageReplayService.ReplayResult existing = replayService.find(
                 conversation.getId(), request.getClientMessageId());
+        // 如果存在，则返回重放结果
         if (existing != null) {
             return replayResolution(existing, requestFingerprint, request.getContent());
         }
 
+        // 解析查询计划和活动查询计划
         FileQueryPlanCache.ResolvedQueryPlan queryPlan =
                 resolveQueryPlan(request, principalId, principalType);
         ActivityQueryPlanCache.ResolvedActivityQueryPlan activityQueryPlan =
                 resolveActivityQueryPlan(request, principalId, principalType);
+        // 事务内创建请求，避免并发重复创建
         try {
             PreparedRequest prepared = transactionTemplate.execute(status ->
                     createPreparedRequest(
@@ -234,6 +251,7 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
                             queryPlan,
                             activityQueryPlan
                     ));
+            // createPreparedRequest 可能返回 null，表示事务回滚了（例如并发创建时唯一键冲突），此时抛出异常让上层重试。
             if (prepared == null) {
                 throw new BusinessException(ApiErrorCode.INTERNAL_ERROR);
             }
@@ -364,6 +382,9 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
         );
     }
 
+    /**
+     * 验证响应模式是否合法。
+     */
     private void validateResponseModeForQueryPlan(
             SendMessageDTO request,
             FileQueryPlanCache.ResolvedQueryPlan queryPlan
@@ -385,8 +406,11 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
         }
     }
 
+    /**
+     * 重放请求时，验证请求内容是否一致。
+     */
     private RequestResolution replayResolution(
-            AgentMessageReplayService.ReplayResult replay,
+            AgentMessageReplayService.ReplayResult replay, // 重放结果
             String requestFingerprint,
             String requestContent
     ) {

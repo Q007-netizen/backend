@@ -109,7 +109,7 @@ class OfficeDocumentParserTest {
     void returnsEmptyForFormatsHandledByTika() throws Exception {
         Optional<OfficeDocumentParser.OfficeParseResult> result = parser.parse(
                 "plain text".getBytes(),
-                "text/plain",
+                "txt/plain",
                 10_000
         );
 

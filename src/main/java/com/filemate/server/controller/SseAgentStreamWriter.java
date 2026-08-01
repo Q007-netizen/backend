@@ -90,6 +90,9 @@ final class SseAgentStreamWriter implements AgentStreamListener, AutoCloseable {
         send(SseEmitter.event().name("usage").data(usage));
     }
 
+    /**
+     * 发送完成事件，携带 assistantMessageId 以便客户端在必要时进行后续处理。
+     */
     @Override
     public void onDone() {
         if (!connected.get()) {
@@ -129,6 +132,9 @@ final class SseAgentStreamWriter implements AgentStreamListener, AutoCloseable {
         return connected.get();
     }
 
+    /**
+     * 关闭心跳任务，标记连接已断开。
+     */
     @Override
     public void close() {
         connected.set(false);

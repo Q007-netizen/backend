@@ -25,4 +25,13 @@ public interface IAgentMessageService {
             String principalType,
             AgentStreamListener listener
     );
+
+    /**
+     * 聊天（测试）。
+     */
+    String chat(String question,
+                String conversationId,
+                Long deviceId,// 设备ID
+                String principalType,
+                String deepSeekApiKey);
 }

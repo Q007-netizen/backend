@@ -42,4 +42,9 @@ public class FmConversation {
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private Instant updatedAt;
+
+    //大模型语气(0-FRIENDLY  1-HUMOROUS  2-PLAYFUL  3-PROFESSIONAL  4-CONCISE  5-CUSTOM)
+    private Integer agentIdentity;
+    //自定义参数
+    private String customParams;
 }

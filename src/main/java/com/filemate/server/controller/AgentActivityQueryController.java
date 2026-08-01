@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 第一阶段活动查询计划接口。
+ */
 @RestController
 @RequestMapping("/api/v1/agent/activity-query-plans")
 public class AgentActivityQueryController {

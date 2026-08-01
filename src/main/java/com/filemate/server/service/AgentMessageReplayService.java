@@ -34,6 +34,7 @@ public class AgentMessageReplayService {
     private final FmAgentPlanItemMapper planItemMapper;
     private final ObjectMapper objectMapper;
 
+    // 根据 conversationId 和 clientMessageId 查询历史消息对，重建第一次请求的结果。
     public ReplayResult find(Long conversationId, String clientMessageId) {
         FmMessage userMessage = messageMapper.selectOne(
                 new LambdaQueryWrapper<FmMessage>()

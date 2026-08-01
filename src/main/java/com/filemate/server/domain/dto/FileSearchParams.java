@@ -1,0 +1,17 @@
+package com.filemate.server.domain.dto;
+
+import lombok.Data;
+
+import java.util.List;
+
+@Data
+public class FileSearchParams {
+    private String action;          // SEARCH 或 CHAT
+    private List<String> keywords;  // 文件名关键词
+    private String dateFrom;        // YYYY-MM-DD
+    private String dateTo;          // YYYY-MM-DD
+    private String fileType;        // 文件类型（IMAGE → 图片，VIDEO → 视频...）
+    private String directory;       // 父目录名 或 sourceType
+    private Long sizeMin;           // 最小字节
+    private Long sizeMax;           // 最大字节
+}

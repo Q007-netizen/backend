@@ -1,5 +1,7 @@
 package com.filemate.server.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.filemate.server.domain.dto.CreateConversationDTO;
 import com.filemate.server.domain.dto.UpdateConversationDTO;
 import com.filemate.server.domain.po.FmAttachment;
@@ -15,6 +17,7 @@ import com.filemate.server.mapper.FmMessageMapper;
 import com.filemate.server.service.IConversationService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import org.apache.poi.ss.formula.functions.T;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,6 +68,8 @@ public class ConversationServiceImpl implements IConversationService {
         conv.setStatus("ACTIVE");// 默认是激活状态
         conv.setMessageCount(0);
         conv.setAttachmentCount(0);
+        conv.setAgentIdentity(dto.getAgentIdentity());
+        conv.setCustomParams(dto.getCustomParams());
 
         if ("ACCOUNT".equals(principalType)) {
             conv.setUserId(principalId);
@@ -173,6 +178,31 @@ public class ConversationServiceImpl implements IConversationService {
         log.info("Conversation deleted: publicId={}, messages={}, attachments={}",
                 conversationId, messages.size(), attachments);
     }
+
+    @Override
+    public void updateConversationTime(String conversationId) {
+        conversationMapper.update(
+                null,
+                new LambdaUpdateWrapper<FmConversation>()
+                        .eq(FmConversation::getPublicId, conversationId)
+                        .set(FmConversation::getUpdatedAt, Instant.now())
+        );
+    }
+
+    @Override
+    public List<String> list(QueryWrapper<FmConversation> queryWrapper) {
+        return conversationMapper.selectList(queryWrapper).stream().map(FmConversation::getPublicId).toList();
+    }
+
+    @Override
+    public int getAgentIdentity(String conversationId) {
+        FmConversation conv = findByPublicId(conversationId);
+        if (conv != null) {
+            return conv.getAgentIdentity() != null ? conv.getAgentIdentity() : 0;
+        }
+        return 4;
+    }
+
 
     // ===== 内部方法 =====
 
