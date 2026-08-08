@@ -176,6 +176,39 @@ public abstract class AbstractAgent implements Agent {
         return response;
     }
 
+    /** Invokes the normal answer model with trusted server-side context appended to the user prompt. */
+    protected final String invokeAnswerModel(
+            String conversationId,
+            AgentChatRequestDTO request,
+            String deepSeekApiKey,
+            Long principalId,
+            String principalType,
+            String trustedContext
+    ) {
+        ChatClient chatClient;
+        try {
+            chatClient = clientFactory.create(principalType, deepSeekApiKey, DEEPSEEK_MODEL);
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            log.error("DeepSeek client creation failed", exception);
+            throw new BusinessException(ApiErrorCode.AI_PROVIDER_ERROR, "AI service configuration error");
+        }
+        List<FmAttachment> attachments = attachmentService.resolve(
+                conversationId, request.getAttachmentIds(), principalId, principalType);
+        String userPrompt = buildUserPrompt(
+                conversationId, request.getQuestion(), attachments, true);
+        if (trustedContext != null && !trustedContext.isBlank()) {
+            userPrompt = limit(userPrompt + "\n\n" + trustedContext.trim(), 50_000);
+        }
+        String finalUserPrompt = userPrompt;
+        return callModel(() -> chatClient.prompt()
+                .system(buildSystemMessage(conversationId, request))
+                .user(finalUserPrompt)
+                .call()
+                .content());
+    }
+
     private String structuredSystemMessage() {
         return systemMessage().replace(
                 "{{CURRENT_DATE}}",
@@ -188,7 +221,6 @@ public abstract class AbstractAgent implements Agent {
                 .responseType("ANSWER")
                 .route(getAgentType())
                 .answer(answer)
-                .queryPlan(null)
                 .activityQueryPlan(null)
                 .plan(null)
                 .files(List.of())
@@ -335,40 +367,6 @@ public abstract class AbstractAgent implements Agent {
                             OperationAgentMapper.toAgentFiles(resultFiles, request.getDeviceId())));
         });
     }
-    /** Legacy overload kept for source compatibility while callers migrate to request-aware persistence. */
-    protected void persistFinalExchange(
-            String conversationId,
-            String userContent,
-            String assistantContent,
-            String assistantContentType,
-            Long principalId,
-            String principalType,
-            Long internalDeviceId,
-            List<FmCloudFileIndex> files
-    ) {
-        persistFinalExchange(conversationId, userContent, assistantContent, assistantContentType,
-                principalId, principalType, internalDeviceId, files, "SEARCH_RESULT");
-    }
-
-    /** Legacy overload kept for old tests and agents; new code should pass AgentChatRequestDTO. */
-    protected void persistFinalExchange(
-            String conversationId,
-            String userContent,
-            String assistantContent,
-            String assistantContentType,
-            Long principalId,
-            String principalType,
-            Long internalDeviceId,
-            List<FmCloudFileIndex> files,
-            String referenceType
-    ) {
-        AgentChatRequestDTO request = new AgentChatRequestDTO();
-        request.setQuestion(userContent);
-        request.setDeviceId(null);
-        persistFinalExchange(conversationId, request, assistantContent, assistantContentType,
-                principalId, principalType, internalDeviceId, files, referenceType);
-    }
-
     protected AgentPlanVO persistFinalPlanExchange(
             String conversationId,
             String userContent,

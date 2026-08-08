@@ -281,7 +281,7 @@ JWT 中至少包含：
 }
 ```
 
-首次响应为 `responseType=LOCAL_ACTIVITY_QUERY_PLAN`、`route=ACTIVITY`，计划位于 `activityQueryPlan`。Android 在本地 `file_activities` 执行，再使用现有 `POST /messages` 提交 `activityQueryPlanId` 和最多 30 条 `activityCandidates`。该中间计划不写入消息表。
+首次响应为 `responseType=LOCAL_ACTIVITY_QUERY_PLAN`、`route=ACTIVITY`，计划位于 `activityQueryPlan`。Android 在本地 `file_activities` 执行，再调用同一个 `POST /messages/chat`，复用原始问题和 `clientMessageId`，提交 `activityQueryPlanId` 与最多 30 条 `activityCandidates`。该中间计划不写入消息表。
 
 `CATEGORY` 请求可附带最多 100 条 `virtualCategories` 最小快照，每项只包含 `categoryId`、`categoryName`、`fileCount`。后端据此校验分类存在性及 ID/名称一致性；真实分类创建与成员更新仍由 Android 本地原子执行。
 
@@ -370,353 +370,61 @@ READY/TRUNCATED 时额外返回 `extractedChars`、`chunkCount`、`summaryPrevie
 
 附件属于已完成消息时仍可删除文件和解析正文，但历史消息中保留“附件已删除”的元数据占位。
 
-## 5. 两阶段 Agent 接口
+## 5. Activity 本地时间线两阶段
 
-### 5.1 第一阶段：生成本地文件查询计划
+### 5.1 获取本地活动查询计划
 
-`POST /agent/file-query-plans`
-
-第一阶段只把自然语言转换为 Android Room 可执行的受限查询条件，不创建对话，
-也不得写入 `fm_message`。
+统一调用 `POST /conversations/{conversationId}/messages/chat`：
 
 ```json
 {
+  "clientMessageId": "6cf28f75-5a3c-4dd8-8e75-d847a8756d4d",
+  "question": "查询昨天查看过的文件",
+  "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51",
   "clientRequestId": "6cf28f75-5a3c-4dd8-8e75-d847a8756d4d",
-  "content": "帮我找一下最近的五张图片",
   "locale": "zh-CN",
   "timezone": "Asia/Shanghai",
-  "clientNow": "2026-07-28T16:10:00+08:00"
+  "clientNow": "2026-08-08T10:00:00+08:00"
 }
 ```
 
-响应 `data`：
+服务端返回 `responseType=LOCAL_ACTIVITY_QUERY_PLAN` 和 `activityQueryPlan`。
+该中间结果不创建会话消息。Android 必须按计划在本地
+`file_activities` 查询，最多保留 30 条记录。
+
+### 5.2 提交本地查询结果
+
+第二阶段仍调用同一个 `POST /conversations/{conversationId}/messages/chat`，
+并复用第一阶段的 `clientMessageId`、问题和设备：
 
 ```json
 {
-  "queryPlanId": "67c9117f-e796-4a27-89fa-34729f06630a",
-  "intent": "SEARCH",
-  "keywords": [],
-  "categories": ["IMAGE"],
-  "source": null,
-  "modifiedAfterMillis": null,
-  "modifiedBeforeMillis": null,
-  "minimumSizeBytes": null,
-  "maximumSizeBytes": null,
-  "favoriteOnly": false,
-  "sortField": "MODIFIED_AT",
-  "sortDirection": "DESC",
-  "limit": 5,
-  "confidence": 0.98
-}
-```
-
-约束：
-
-- `clientRequestId` 使用 UUID；同一主体在 5 分钟 TTL 内重试复用原结果。
-- `content` 最大 2,000 字符；`timezone` 必须是合法 `ZoneId`，
-  `clientNow` 必须是 ISO-8601 时间。
-- `limit` 输入只接受 1～50，返回给 Android 时最大归一化为 30。
-- 未知枚举、反向时间/大小范围以及 SQL、URI、路径直接拒绝。
-- 缓存按主体隔离，不保存 DeepSeek API Key。
-
-### 5.1.1 第一阶段：生成本地时间线查询计划
-
-`POST /agent/activity-query-plans`
-
-用于“最近打开的三个 PDF”“昨天从 QQ 新增的文件”“本周移动过哪些文件”等
-活动历史问题。请求体与文件查询计划一致，返回示例：
-
-```json
-{
+  "clientMessageId": "6cf28f75-5a3c-4dd8-8e75-d847a8756d4d",
+  "question": "查询昨天查看过的文件",
+  "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51",
   "activityQueryPlanId": "79b455f8-2604-4afd-b1fd-bc4dfa0f04b8",
-  "keywords": [],
-  "actions": ["OPENED"],
-  "sources": [],
-  "categories": ["PDF"],
-  "occurredAfterMillis": null,
-  "occurredBeforeMillis": null,
-  "sortDirection": "DESC",
-  "limit": 3,
-  "confidence": 0.96
-}
-```
-
-Android 必须在本地 `file_activities` 执行该计划。第二阶段通过
-`activityQueryPlanId` 和最多 30 条 `activityCandidates` 把命中摘要交给
-Agent；有关联且仍存在的文件同时放入 `candidateFiles`。后端不得保存完整时间线，
-也不得根据文件名猜测不存在的活动。
-
-### 5.2 第二阶段：非流式发送
-
-`POST /conversations/{conversationId}/messages`
-
-```json
-{
-  "clientMessageId": "Android 生成的 UUID",
-  "content": "总结附件，并找到手机里相关的 PDF",
-  "queryPlanId": "67c9117f-e796-4a27-89fa-34729f06630a",
-  "attachmentIds": ["1578c37e-7a13-42b2-b1cb-ce982f30aa90"],
-  "candidateFiles": [
+  "activityCandidates": [
     {
-      "localId": 1201,
-      "displayName": "档案转递说明.pdf",
-      "mimeType": "application/pdf",
-      "sizeBytes": 1048576,
-      "modifiedAtMillis": 1784100000000,
-      "category": "PDF",
-      "favorite": false,
-      "note": "毕业材料",
-      "parentDisplayName": "Download"
+      "activityId": 1201,
+      "action": "打开",
+      "fileName": "周报.pdf",
+      "detail": "手动打开",
+      "occurredAtMillis": 1786118400000,
+      "localFileId": 42,
+      "source": "MANUAL"
     }
-  ],
-  "assistantTone": "HUMOROUS",
-  "customToneInstruction": null,
-  "responseMode": "ANSWER_AND_PLAN"
+  ]
 }
 ```
 
-限制：候选文件最多 30 个；只发送 Android 按第一阶段计划实际查询得到的候选项。
-后端不得要求 Android 上传完整索引。
+- `activityCandidates` 允许为空，表示本地没有匹配记录。
+- 计划 ID 必须属于当前主体、未过期，且第二阶段问题必须与第一阶段一致。
+- 传入 `activityQueryPlanId` 后服务端直接进入 Activity 智能体，不再调用路由模型。
+- 最终回答和可解析的文件卡片原子写入消息历史；完整手机路径和时间线数据不持久化。
+- 旧 `POST /messages`、`POST /messages/stream`、`/agent/file-query-plans` 和
+  `/agent/activity-query-plans` 已移除。
 
-第二阶段新增字段：
-
-| 字段 | 必填 | 限制 | 说明 |
-|---|---:|---|---|
-| `queryPlanId` | 否 | UUID、5 分钟有效 | 第一阶段返回的计划 ID；提供后必须存在、未过期且属于当前主体 |
-| `assistantTone` | 否 | `FRIENDLY/HUMOROUS/PLAYFUL/PROFESSIONAL/CONCISE/CUSTOM` | 本次回复语气；旧客户端缺省为 `HUMOROUS` |
-| `customToneInstruction` | 否 | 最多 300 字符 | `assistantTone=CUSTOM` 时使用，仅控制表达方式 |
-
-`queryPlanId` 保持可选以兼容旧版 Android。提供后，第二阶段 Prompt 同时包含
-原始命令、已校验查询计划和实际候选文件。`contextFileIds`、`virtualCategories`
-仍属于后续扩展，当前接口尚未开放。
-
-自定义语气不能覆盖候选文件边界、危险操作确认、工具范围和结构化 JSON 输出规则。
-
-`AgentPlan.action` 的完整枚举必须固定为：
-
-- `SEARCH`
-- `RENAME`
-- `MOVE`
-- `MOVE_TO_TRASH`
-- `TOGGLE_FAVORITE`
-- `CREATE_VIRTUAL_CATEGORY`
-- `ADD_TO_VIRTUAL_CATEGORY`
-- `REMOVE_FROM_VIRTUAL_CATEGORY`
-- `CLEANUP_SUGGESTION`
-- `ANSWER_ONLY`
-
-现有 Android `AgentOperationPlan.Action` 只有部分枚举，对接后端前必须扩充，并为未来服务端新增值提供 `UNKNOWN` 兼容分支。
-
-#### 通用文件操作计划约束
-
-- `affectedFileIds` 必须去重、最多 30 个，并且全部属于本轮可信候选文件；只有 `CREATE_VIRTUAL_CATEGORY` 允许为空。
-- `RENAME`、`MOVE`、`MOVE_TO_TRASH`、`TOGGLE_FAVORITE`、`CREATE_VIRTUAL_CATEGORY`、`ADD_TO_VIRTUAL_CATEGORY`、`REMOVE_FROM_VIRTUAL_CATEGORY` 必须由后端强制设置 `requiresConfirmation=true`。
-- 只读查询不得伪装成变更动作；变更动作也不得以 `SEARCH` 绕过确认。
-- 后端必须按 Action 使用独立参数校验器，不能只接受任意 `Map<String,Object>` 后原样下发。
-- 参数校验失败统一返回 `AGENT_OUTPUT_INVALID`，不得让 Android 尝试执行不完整计划。
-
-#### `TOGGLE_FAVORITE` 参数约定
-
-Action 名称保留兼容性，但语义是“设置目标收藏状态”，不是无条件反转：
-
-```json
-{
-  "action": "TOGGLE_FAVORITE",
-  "summary": "收藏 2 个简历文件",
-  "affectedFileIds": [1201, 1202],
-  "parameters": {
-    "favorite": true
-  },
-  "requiresConfirmation": true
-}
-```
-
-- `favorite` 必填，类型为 boolean。
-- `true` 表示收藏，`false` 表示取消收藏。
-- Android 当前状态已经等于目标状态时返回成功，保证重试幂等。
-
-#### `RENAME` 参数约定
-
-P1 每个重命名计划只允许一个文件：
-
-```json
-{
-  "action": "RENAME",
-  "summary": "将简历重命名为“张三-简历-2026.pdf”",
-  "affectedFileIds": [1201],
-  "parameters": {
-    "newName": "张三-简历-2026.pdf"
-  },
-  "requiresConfirmation": true
-}
-```
-
-- `affectedFileIds` 必须恰好包含一个 ID。
-- `newName` 必填，去除首尾空格后长度为 1～255。
-- `newName` 不得包含 `/`、`\`、NUL、控制字符，不得为 `.` 或 `..`。
-- 多文件重命名需要后续独立批量命名协议；P1 遇到该请求时应追问命名规则，不得把同一名称应用到多个文件。
-
-#### `MOVE_TO_TRASH` 参数约定
-
-```json
-{
-  "action": "MOVE_TO_TRASH",
-  "summary": "将 2 个简历文件移入回收站",
-  "affectedFileIds": [1201, 1202],
-  "parameters": {},
-  "requiresConfirmation": true
-}
-```
-
-- 参数必须为空对象。
-- 该动作仅表示移入 FileMate 本地回收站，不表示永久删除。
-- 后端不得提供永久删除 Action；永久删除只能在 Android 回收站页面进行。
-
-#### `MOVE` 参数约定
-
-```json
-{
-  "action": "MOVE",
-  "summary": "将 2 个文件移动到用户选择的目录",
-  "affectedFileIds": [1201, 1202],
-  "parameters": {
-    "targetMode": "USER_PICKER"
-  },
-  "requiresConfirmation": true
-}
-```
-
-- `targetMode` 固定为 `USER_PICKER`。
-- 请求和计划中禁止出现 `targetTreeUri`、`content://` URI 或真实私有目录路径。
-- Android 在确认后通过系统目录选择器获得目标位置；后端只接收成功/失败回执。
-
-#### `CREATE_VIRTUAL_CATEGORY` 参数约定
-
-创建空分类不需要文件目标：
-
-```json
-{
-  "action": "CREATE_VIRTUAL_CATEGORY",
-  "summary": "创建虚拟分类“简历”",
-  "affectedFileIds": [],
-  "parameters": {"categoryName": "简历"},
-  "requiresConfirmation": true
-}
-```
-
-- 分类名称去除首尾空格后为 1～20 个字符，同名比较忽略大小写。
-- Android 执行结果的 `items` 必须为空，状态只允许 `SUCCEEDED` 或 `FAILED`。
-- 失败时计划级 `errorCode` 必填，可选 `message`；该动作没有逐文件错误项。
-
-#### `ADD_TO_VIRTUAL_CATEGORY` 参数约定
-
-向已有或待创建的虚拟分类添加文件时，计划必须使用：
-
-```json
-{
-  "action": "ADD_TO_VIRTUAL_CATEGORY",
-  "summary": "新建“简历”分类并加入 2 个文件",
-  "reason": "用户要求集中管理已找到的简历文件",
-  "affectedFileIds": [1201, 1202],
-  "parameters": {
-    "categoryId": null,
-    "categoryName": "简历",
-    "createIfMissing": true
-  },
-  "requiresConfirmation": true
-}
-```
-
-规则：
-
-- `categoryName` 必填，去除首尾空格后长度为 1～20。
-- `categoryId` 可选；有值时必须存在于本轮 `virtualCategories`，且名称必须一致。
-- `createIfMissing=true` 表示 Android 可以在用户确认后创建分类；后端自身不得创建本地分类。
-- `createIfMissing=false` 且没有匹配分类时，Agent 应询问用户或返回不可执行说明，不得生成虚假分类 ID。
-- `affectedFileIds` 必须非空，且全部来自本轮 `candidateFiles`。
-- `selectedFileUids` 非空时，服务端只使用这些可信目标，不得把其他候选文件加入计划。
-- 后端无条件将本动作的 `requiresConfirmation` 规范化为 `true`。
-
-响应：
-
-```json
-{
-  "code": "OK",
-  "data": {
-    "userMessageId": "...",
-    "assistantMessage": {
-      "id": "...",
-      "content": "附件主要回答了档案寄送方式……",
-      "contentType": "MARKDOWN"
-    },
-    "plan": {
-      "planId": "...",
-      "action": "SEARCH",
-      "summary": "展示 1 个相关 PDF",
-      "reason": "文件名和备注与附件主题一致",
-      "affectedFileIds": [1201],
-      "parameters": {},
-      "requiresConfirmation": false,
-      "expiresAt": "2026-07-15T10:45:00Z"
-    },
-    "usage": {
-      "promptTokens": 3000,
-      "completionTokens": 420,
-      "totalTokens": 3420
-    }
-  }
-}
-```
-
-### 5.3 第二阶段：SSE 流式发送
-
-`POST /conversations/{conversationId}/messages/stream`
-
-请求体与非流式接口相同，响应 Content-Type 为 `text/event-stream`。
-
-事件顺序：
-
-```text
-event: message.created
-data: {"userMessageId":"...","assistantMessageId":"..."}
-
-event: content.delta
-data: {"delta":"附件主要说明"}
-
-event: content.delta
-data: {"delta":"档案转递流程……"}
-
-event: plan.created
-data: {"planId":"...","action":"SEARCH",...}
-
-event: usage
-data: {"promptTokens":3000,"completionTokens":420,"totalTokens":3420}
-
-event: done
-data: {"assistantMessageId":"..."}
-```
-
-`content.delta` 来自模型实时分块，但只包含从结构化 JSON 中解码出的 `answer`
-文本；计划 JSON 不会作为正文片段发送。完整响应会在模型流结束后再次进行严格
-反序列化和白名单校验，然后才发送 `plan.created`。
-
-错误事件：
-
-```text
-event: error
-data: {"code":"AI_PROVIDER_TIMEOUT","message":"模型响应超时","requestId":"..."}
-```
-
-SSE 断开规则：
-
-- 后端已经保存用户消息后，即使客户端断开，也必须将 Assistant 消息更新为 `CANCELLED` 或继续生成完成。
-- 当前实现选择继续生成完成：SSE 写入失败后停止发送事件，但后台模型流、计划校验和消息持久化继续执行。
-- Android 使用同一 `clientMessageId` 重试时返回已存在的消息状态，不能重复扣费调用模型。
-- 后端保存请求字段的 SHA-256 指纹；幂等键和指纹都相同时重放原结果，
-  同一幂等键对应不同指纹时返回 `DUPLICATE_CLIENT_MESSAGE`。
-- 每 15 秒发送注释心跳 `: ping`，代理层关闭响应缓冲。
-
-### 5.4 API Key 选择
+### 5.3 API Key 选择
 
 - `ACCOUNT`：忽略客户端传入的 `X-DeepSeek-Api-Key`，只用服务器 Key。
 - `GUEST`：必须提供 `X-DeepSeek-Api-Key`；缺失返回 `AI_KEY_REQUIRED`。

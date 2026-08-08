@@ -36,20 +36,6 @@ public class MessageServiceImpl implements IMessageService {
     private final FmCloudFileIndexMapper cloudFileIndexMapper;
     private final IDeviceResolutionService deviceResolutionService;
 
-//    public MessageServiceImpl(FmConversationMapper conversationMapper,
-//                              FmMessageMapper messageMapper,
-//                              FmAttachmentMapper attachmentMapper,
-//                              FmAgentPlanMapper planMapper,
-//                              FmAgentPlanItemMapper planItemMapper,
-//                              ObjectMapper objectMapper) {
-//        this.conversationMapper = conversationMapper;
-//        this.messageMapper = messageMapper;
-//        this.attachmentMapper = attachmentMapper;
-//        this.planMapper = planMapper;
-//        this.planItemMapper = planItemMapper;
-//        this.objectMapper = objectMapper;
-//    }
-
     /**
      * 获取对话消息列表，支持分页和游标。
      * @param conversationId

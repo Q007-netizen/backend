@@ -66,7 +66,7 @@ public class  ConversationServiceImpl implements IConversationService {
         FmConversation conv = new FmConversation();
         conv.setPublicId(UUID.randomUUID().toString());
         // 创建请求允许 title 为 null。数据库字段保持非空，先用空字符串占位，
-        // 第一条用户消息到达后由 AgentMessageServiceImpl 自动生成真实标题。
+        // 第一条用户消息到达后由统一 Agent 聊天服务生成真实标题。
         conv.setTitle(dto.getTitle() != null ? dto.getTitle().trim() : "");
         conv.setModel(dto.getModel() != null ? dto.getModel() : "deepseek-v4-flash");
         conv.setStatus("ACTIVE");// 默认是激活状态

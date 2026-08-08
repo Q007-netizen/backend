@@ -105,6 +105,8 @@ data class AgentChatRequestDto(
     val locale: String? = null,
     val timezone: String? = null,
     val clientNow: String? = null,
+    val activityQueryPlanId: String? = null,
+    val activityCandidates: List<ActivityCandidateDto> = emptyList(),
     val virtualCategories: List<VirtualCategorySummaryDto> = emptyList(),
 )
 
@@ -115,8 +117,6 @@ data class VirtualCategorySummaryDto(
     val fileCount: Int,
 )
 ```
-
-SSE 不建议套用只支持 GET 的浏览器 EventSource。Android 使用 OkHttp 发起 POST，并逐行解析 `event:`、`data:` 和空行边界。
 
 ## 5. 登录和访客流程
 
@@ -157,151 +157,62 @@ sequenceDiagram
 
 前端应展示状态：上传中、解析中、可使用、部分解析、不支持、失败。失败状态必须允许删除和重试。
 
-## 7. Agent 请求中的本地文件候选集
+## 7. 统一聊天与 Activity 本地查询
 
-后端不能直接查询 Room。Android 先调用第一阶段接口获得受限查询计划，再在本地
-Room 索引中执行计划，最后把最多 30 个真实候选文件发送到第二阶段。
+文件查找和文件操作直接调用 `/messages/chat`。Android 不再解析自然语言文件条件，
+也不再上传 `candidateFiles`；服务端通过当前主体、设备和云端文件索引解析候选。
+用户从 `FILE_LIST` 中明确选择后，只回传稳定的 `selectedFileUids`。
 
-```kotlin
-@Serializable
-data class FileQueryPlanRequest(
-    val clientRequestId: String,
-    val content: String,
-    val locale: String,
-    val timezone: String,
-    val clientNow: String,
-)
+Activity 时间线仍保留本地两阶段查询：
 
-@Serializable
-data class FileQueryPlan(
-    val queryPlanId: String,
-    val intent: String,
-    val keywords: List<String>,
-    val categories: List<String>,
-    val source: String?,
-    val modifiedAfterMillis: Long?,
-    val modifiedBeforeMillis: Long?,
-    val minimumSizeBytes: Long?,
-    val maximumSizeBytes: Long?,
-    val favoriteOnly: Boolean,
-    val sortField: String,
-    val sortDirection: String,
-    val limit: Int,
-    val confidence: Double,
-)
-```
-
-第一阶段调用 `POST /api/v1/agent/file-query-plans`。它不创建会话消息；
-Android 收到计划后必须再次校验枚举和范围，再执行 Room 查询。
-
-涉及“时间线、最近打开、昨天新增、修改过、移动过、删除过”等历史活动时，新客户端统一调用 `/messages/chat`，并读取 `LOCAL_ACTIVITY_QUERY_PLAN` 响应中的 `activityQueryPlan`；旧客户端仍可调用 `POST /api/v1/agent/activity-query-plans`。Android 在
-`file_activities` 中本地筛选，并把最多 30 条 `activityCandidates`
-随第二阶段请求发送。能够解析到当前 `IndexedFile` 的活动还应同步放入
-`candidateFiles`，以便聊天消息展示文件卡片并支持后续文件操作。
-
-第二阶段请求模型：
+1. 首次调用 `/messages/chat`，读取 `LOCAL_ACTIVITY_QUERY_PLAN` 响应。
+2. 使用该计划查询 Room `file_activities`，最多取得 30 条候选。
+3. 再次调用同一个 `/messages/chat`，复用原 `clientMessageId`、`question` 和
+   `deviceId`，并携带 `activityQueryPlanId`、`activityCandidates`。
+4. 本地没有匹配记录时发送空数组，让服务端生成最终“没有匹配记录”的回答。
 
 ```kotlin
 @Serializable
-data class CandidateFileDto(
-    val localId: Long,
-    val displayName: String,
-    val mimeType: String?,
-    val sizeBytes: Long,
-    val modifiedAtMillis: Long,
-    val category: String?,
-    val favorite: Boolean,
-    val note: String,
-    val parentDisplayName: String?,
-)
-
-@Serializable
-enum class AgentTone {
-    FRIENDLY,
-    HUMOROUS,
-    PLAYFUL,
-    PROFESSIONAL,
-    CONCISE,
-    CUSTOM,
-}
-
-@Serializable
-data class SendMessageRequest(
-    val clientMessageId: String,
-    val content: String,
-    val queryPlanId: String? = null,
-    val attachmentIds: List<String> = emptyList(),
-    val candidateFiles: List<CandidateFileDto> = emptyList(),
-    val assistantTone: AgentTone = AgentTone.HUMOROUS,
-    val customToneInstruction: String? = null,
-    val responseMode: AgentResponseMode = AgentResponseMode.ANSWER_AND_PLAN,
+data class ActivityCandidateDto(
+    val activityId: Long,
+    val action: String,
+    val fileName: String,
+    val detail: String,
+    val occurredAtMillis: Long,
+    val localFileId: Long? = null,
+    val source: String,
 )
 ```
 
-禁止默认发送：
+禁止发送完整 `uri`、`rootTreeUri`、`parentUri`、QQ/Android/data 路径或未由用户
+明确作为附件上传的文件正文。
 
-- `uri`
-- `rootTreeUri`
-- `parentUri`
-- QQ/Android/data 完整路径
-- 文件正文；除非用户明确将该文件作为附件发送
-
-如果本地匹配超过 30 个，按查询计划的排序字段和方向截取；没有匹配文件时，
-仍可调用第二阶段消息接口，让 Agent 根据用户原始问题给出说明或处理误判后的通用问答。
-
-### 5.3 历史消息中的文件卡片
+### 7.1 历史消息中的文件卡片
 
 Android 调用 `GET /api/v1/conversations/{conversationId}/messages` 时，
-Assistant 消息可能包含 `files` 字段。普通聊天消息的 `files` 为空数组。
+Assistant 消息可包含 `files`。客户端按 `fileUid` 映射当前 Room 文件；
+`localFileId == null` 或当前文件不存在时保留名称并显示“文件已被删除”。
+
+跨轮操作使用服务端消息文件引用和当前 `selectedFileUids`，不再通过客户端自然语言
+兜底解析器重建旧候选。
+
+## 8. 非流式请求状态管理
+
+统一聊天接口返回完整响应，UI 只需维护以下状态：
 
 ```kotlin
-@Serializable
-data class MessageFile(
-    val fileUid: String,
-    val deviceId: String,
-    val localFileId: Long? = null,
-    val displayName: String,
-    val extension: String? = null,
-    val category: String? = null,
-    val sizeBytes: Long? = null,
-    val modifiedAtMillis: Long? = null,
-    val parentDisplayName: String? = null,
-)
-```
-
-当 `localFileId == null` 或本地 Room 中找不到对应 `fileUid` 时，
-文件卡片应保留文件名并显示“文件已被删除”，不应尝试打开或执行文件操作。
-
-`assistantTone` 和 `customToneInstruction` 从本地偏好读取，每条消息携带一次；
-后端只将其用于本次回复风格，不允许它们改变文件操作及安全规则。
-
-跨轮文件指代规则：
-
-- 保存上一轮 Agent 计划最终选中的 `affectedFileIds`，而不是保存整批候选文件。
-- 用户输入包含“这些文件”“刚才的文件”“上述文件”时，将仍然存在的上一轮文件加入本轮候选集。
-- 执行新本地搜索时，应先移除“查找、删除、归类、创建、放入”等动作词，再提取文件主题；不能把整句命令直接作为 Room 的 `LIKE` 参数。
-- `contextFileIds` 和 `virtualCategories` 是后续协议扩展，当前两阶段接口暂不发送。
-
-## 8. SSE 状态管理
-
-建议 UI 状态：
-
-```kotlin
-sealed interface AgentStreamState {
-    data object Idle : AgentStreamState
-    data object Connecting : AgentStreamState
-    data class Streaming(val messageId: String, val text: String) : AgentStreamState
-    data class WaitingForConfirmation(val plan: AgentOperationPlan) : AgentStreamState
-    data class Completed(val messageId: String) : AgentStreamState
-    data class Failed(val code: String, val message: String, val retryable: Boolean) : AgentStreamState
+sealed interface AgentRequestState {
+    data object Idle : AgentRequestState
+    data object Sending : AgentRequestState
+    data class WaitingForLocalActivityQuery(val planId: String) : AgentRequestState
+    data class WaitingForConfirmation(val plan: AgentOperationPlan) : AgentRequestState
+    data class Completed(val messageId: String) : AgentRequestState
+    data class Failed(val code: String, val message: String, val retryable: Boolean) : AgentRequestState
 }
 ```
 
-- `content.delta` 追加到当前 Assistant 消息。
-- `plan.created` 转换为现有 `AgentOperationPlan`。
-- `usage` 只用于调试/展示，不参与业务判断。
-- `done` 后重新从服务端读取消息详情，确保断线后的最终内容一致。
-- 页面退出时可取消网络连接，但不得删除已保存的用户消息。
+网络重试必须复用同一 `clientMessageId`。Activity 第一、二阶段也复用该 ID；
+第一阶段不持久化消息，第二阶段成功后才生成最终用户消息和助手消息。
 
 ## 9. 计划执行映射
 

@@ -10,30 +10,31 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OpenApiContractTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void twoStageAgentContractIsValidYamlAndMatchesCandidateLimit() throws Exception {
+    void unifiedAgentContractIsValidYamlAndMatchesCandidateLimit() throws Exception {
         Map<String, Object> document = new Yaml().load(
                 Files.readString(Path.of("openapi.yaml"))
         );
         Map<String, Object> paths = (Map<String, Object>) document.get("paths");
-        assertNotNull(paths.get("/agent/file-query-plans"));
+        assertNotNull(paths.get("/conversations/{conversationId}/messages/chat"));
+        assertNull(paths.get("/agent/file-query-plans"));
+        assertNull(paths.get("/agent/activity-query-plans"));
+        assertNull(paths.get("/conversations/{conversationId}/messages/stream"));
+        Map<String, Object> messagesPath =
+                (Map<String, Object>) paths.get("/conversations/{conversationId}/messages");
+        assertNotNull(messagesPath.get("get"));
+        assertNull(messagesPath.get("post"));
 
         Map<String, Object> components = (Map<String, Object>) document.get("components");
         Map<String, Object> schemas = (Map<String, Object>) components.get("schemas");
-        Map<String, Object> sendMessage = (Map<String, Object>) schemas.get("SendMessageRequest");
-        Map<String, Object> properties = (Map<String, Object>) sendMessage.get("properties");
-        Map<String, Object> candidates =
-                (Map<String, Object>) properties.get("candidateFiles");
-
-        assertEquals(30, candidates.get("maxItems"));
-        assertNotNull(properties.get("queryPlanId"));
-        assertNotNull(properties.get("assistantTone"));
-        assertNotNull(properties.get("customToneInstruction"));
+        assertNull(schemas.get("SendMessageRequest"));
+        assertNull(schemas.get("FileQueryPlan"));
 
         Map<String, Object> agentFile = (Map<String, Object>) schemas.get("AgentFile");
         var agentFileRequired = (java.util.List<Object>) agentFile.get("required");
@@ -54,6 +55,10 @@ class OpenApiContractTest {
         assertNotNull(chatRequestProperties.get("clientRequestId"));
         assertNotNull(chatRequestProperties.get("timezone"));
         assertNotNull(chatRequestProperties.get("virtualCategories"));
+        assertNotNull(chatRequestProperties.get("activityQueryPlanId"));
+        Map<String, Object> activityCandidates =
+                (Map<String, Object>) chatRequestProperties.get("activityCandidates");
+        assertEquals(30, activityCandidates.get("maxItems"));
 
         Map<String, Object> agentChatResponse =
                 (Map<String, Object>) schemas.get("AgentChatResponse");
@@ -73,6 +78,7 @@ class OpenApiContractTest {
                 .containsAll(java.util.List.of("ACTIVITY", "RENAME", "MOVE", "FAVORITE", "CATEGORY")));
         assertNotNull(chatResponseProperties.get("activityQueryPlan"));
         assertNotNull(chatResponseProperties.get("plan"));
+        assertNull(chatResponseProperties.get("queryPlan"));
 
         Map<String, Object> agentAction = (Map<String, Object>) schemas.get("AgentAction");
         assertTrue(((java.util.List<Object>) agentAction.get("enum"))

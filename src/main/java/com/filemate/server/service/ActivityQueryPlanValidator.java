@@ -6,21 +6,29 @@ import com.filemate.server.domain.vo.ActivityQueryPlanVO;
 import com.filemate.server.enums.ApiErrorCode;
 import com.filemate.server.enums.FileQuerySortDirection;
 import com.filemate.server.exception.BusinessException;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.DateTimeException;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 @Component
-@RequiredArgsConstructor
 public class ActivityQueryPlanValidator {
 
-    private final FileQueryPlanValidator fileQueryPlanValidator;
-
     public void validateRequest(FileQueryPlanRequestDTO request) {
-        fileQueryPlanValidator.validateRequest(request);
+        try {
+            ZoneId.of(request.getTimezone());
+            OffsetDateTime.parse(request.getClientNow());
+        } catch (DateTimeException exception) {
+            throw new BusinessException(ApiErrorCode.VALIDATION_ERROR, "Invalid timezone or clientNow");
+        }
+        if (Locale.forLanguageTag(request.getLocale()).getLanguage().isBlank()) {
+            throw new BusinessException(ApiErrorCode.VALIDATION_ERROR, "Invalid locale");
+        }
     }
 
     public ActivityQueryPlanVO validateAndNormalize(

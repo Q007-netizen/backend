@@ -34,8 +34,6 @@ public class AgentChatResponseVO {
     /**
      * 本地查询计划；普通聊天模式下可以为空。
      */
-    FileQueryPlanVO queryPlan;
-
     /** Android 在本地 Room 时间线中执行的只读查询计划。 */
     ActivityQueryPlanVO activityQueryPlan;
 

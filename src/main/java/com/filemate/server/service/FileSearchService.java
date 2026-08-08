@@ -29,29 +29,6 @@ public class FileSearchService {
 
     private final FmCloudFileIndexMapper fileIndexMapper;
 
-    // 文件类型 → fm_cloud_file_index.category 映射
-//    private static final Map<String, List<String>> TYPE_TO_CATEGORY = Map.ofEntries(
-//            Map.entry("jpg",  List.of("IMAGE")),
-//            Map.entry("png",  List.of("IMAGE")),
-//            Map.entry("gif",  List.of("IMAGE")),
-//            Map.entry("pdf",  List.of("PDF")),
-//            Map.entry("doc",  List.of("WORD")),
-//            Map.entry("docx", List.of("WORD")),
-//            Map.entry("xls",  List.of("EXCEL")),
-//            Map.entry("xlsx", List.of("EXCEL")),
-//            Map.entry("ppt",  List.of("PPT")),
-//            Map.entry("pptx", List.of("PPT")),
-//            Map.entry("txt",  List.of("TEXT")),
-//            Map.entry("mp4",  List.of("VIDEO")),
-//            Map.entry("mkv",  List.of("VIDEO")),
-//            Map.entry("mp3",  List.of("AUDIO")),
-//            Map.entry("flac", List.of("AUDIO")),
-//            Map.entry("zip",  List.of("ARCHIVE")),
-//            Map.entry("rar",  List.of("ARCHIVE")),
-//            Map.entry("apk",  List.of("APK")),
-//            Map.entry("java", List.of("CODE")),
-//            Map.entry("py",   List.of("CODE"))
-//    );
     // 已知的文件扩展名
     private static final Set<String> KNOWN_EXTENSIONS = Set.of(
             "jpg", "png", "gif",

@@ -81,6 +81,18 @@ public class AgentChatRequestDTO {
     @Size(max = 64)
     private String clientNow;
 
+    /** Identifies the trusted first-stage activity plan for a second-stage chat request. */
+    @Pattern(
+            regexp = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+            message = "activityQueryPlanId must be a UUID"
+    )
+    private String activityQueryPlanId;
+
+    /** Read-only timeline rows selected locally by Android from the trusted activity plan. */
+    @Size(max = 30, message = "activityCandidates cannot contain more than 30 items")
+    @Valid
+    private List<ActivityCandidateDTO> activityCandidates;
+
     @Size(max = 100)
     @Valid
     private List<VirtualCategorySummaryDTO> virtualCategories;

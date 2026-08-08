@@ -221,82 +221,6 @@ paths:
         '200':
           $ref: '#/components/responses/EmptySuccess'
 
-  /agent/file-query-plans:
-    post:
-      tags: [Agent]
-      summary: 将自然语言命令转换为 Android 本地文件查询计划
-      operationId: createFileQueryPlan
-      parameters:
-        - $ref: '#/components/parameters/DeepSeekApiKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FileQueryPlanRequest'
-      responses:
-        '200':
-          description: 已校验的本地文件查询计划
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ApiEnvelope'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/FileQueryPlan'
-        '400':
-          description: 请求字段或查询计划不合法
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '504':
-          description: 查询规划模型调用超时
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-
-  /agent/activity-query-plans:
-    post:
-      tags: [Agent]
-      summary: 将自然语言命令转换为 Android 本地时间线查询计划
-      operationId: createActivityQueryPlan
-      parameters:
-        - $ref: '#/components/parameters/DeepSeekApiKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FileQueryPlanRequest'
-      responses:
-        '200':
-          description: 已校验的本地时间线查询计划
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ApiEnvelope'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/ActivityQueryPlan'
-        '400':
-          description: 请求字段或活动查询计划不合法
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-        '504':
-          description: 查询规划模型调用超时
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-
   /conversations/{conversationId}/messages:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
@@ -319,33 +243,6 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/MessagePage'
-    post:
-      tags: [Agent]
-      summary: 非流式发送 Agent 消息
-      operationId: sendAgentMessage
-      parameters:
-        - $ref: '#/components/parameters/DeepSeekApiKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SendMessageRequest'
-      responses:
-        '200':
-          description: Agent 回答
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ApiEnvelope'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/AgentResponse'
-        '409':
-          $ref: '#/components/responses/Conflict'
-
   /conversations/{conversationId}/messages/chat:
     post:
       tags: [Agent]
@@ -380,28 +277,6 @@ paths:
                 $ref: '#/components/schemas/ApiError'
         '404':
           $ref: '#/components/responses/NotFound'
-
-  /conversations/{conversationId}/messages/stream:
-    post:
-      tags: [Agent]
-      summary: SSE 流式发送 Agent 消息
-      operationId: streamAgentMessage
-      parameters:
-        - $ref: '#/components/parameters/ConversationId'
-        - $ref: '#/components/parameters/DeepSeekApiKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SendMessageRequest'
-      responses:
-        '200':
-          description: message.created/content.delta/plan.created/usage/done/error 事件流
-          content:
-            text/event-stream:
-              schema:
-                type: string
 
   /conversations/{conversationId}/attachments:
     post:
@@ -1103,54 +978,6 @@ components:
         nextCursor: {type: [string, 'null']}
         hasMore: {type: boolean}
 
-    FileQueryIntent:
-      type: string
-      enum: [SEARCH, OPEN, RENAME, MOVE_TO_TRASH, TOGGLE_FAVORITE, ADD_TO_VIRTUAL_CATEGORY, REMOVE_FROM_VIRTUAL_CATEGORY]
-    FileQueryCategory:
-      type: string
-      enum: [DOCUMENT, PDF, WORD, EXCEL, PPT, TEXT, IMAGE, VIDEO, AUDIO, ARCHIVE, APK, CODE, OTHER]
-    FileQuerySource:
-      type: [string, 'null']
-      enum: [QQ, DOWNLOADS, DOCUMENTS, null]
-    FileQuerySortField:
-      type: string
-      enum: [MODIFIED_AT, DISCOVERED_AT, SIZE, NAME]
-    FileQuerySortDirection:
-      type: string
-      enum: [ASC, DESC]
-    FileQueryPlanRequest:
-      type: object
-      required: [clientRequestId, content, locale, timezone, clientNow]
-      properties:
-        clientRequestId: {type: string, format: uuid}
-        content: {type: string, minLength: 1, maxLength: 2000}
-        locale: {type: string, minLength: 1, maxLength: 35, example: zh-CN}
-        timezone: {type: string, minLength: 1, maxLength: 64, example: Asia/Shanghai}
-        clientNow: {type: string, format: date-time}
-    FileQueryPlan:
-      type: object
-      required: [queryPlanId, intent, keywords, categories, favoriteOnly, sortField, sortDirection, limit, confidence]
-      properties:
-        queryPlanId: {type: string, format: uuid}
-        intent: {$ref: '#/components/schemas/FileQueryIntent'}
-        keywords:
-          type: array
-          maxItems: 8
-          items: {type: string, maxLength: 100}
-        categories:
-          type: array
-          items: {$ref: '#/components/schemas/FileQueryCategory'}
-        source: {$ref: '#/components/schemas/FileQuerySource'}
-        modifiedAfterMillis: {type: [integer, 'null'], format: int64}
-        modifiedBeforeMillis: {type: [integer, 'null'], format: int64}
-        minimumSizeBytes: {type: [integer, 'null'], format: int64, minimum: 0}
-        maximumSizeBytes: {type: [integer, 'null'], format: int64, minimum: 0}
-        favoriteOnly: {type: boolean}
-        sortField: {$ref: '#/components/schemas/FileQuerySortField'}
-        sortDirection: {$ref: '#/components/schemas/FileQuerySortDirection'}
-        limit: {type: integer, minimum: 1, maximum: 30}
-        confidence: {type: number, minimum: 0, maximum: 1}
-
     ActivityQueryAction:
       type: string
       enum: [NEW, MODIFIED, OPENED, FAVORITED, UNFAVORITED, PROCESSED, RENAMED, MOVED, TRASHED, RESTORED, PERMANENTLY_DELETED, ARCHIVE_PREVIEWED]
@@ -1181,19 +1008,6 @@ components:
         limit: {type: integer, minimum: 1, maximum: 30}
         confidence: {type: number, minimum: 0, maximum: 1}
 
-    CandidateFile:
-      type: object
-      required: [localId, displayName, sizeBytes, modifiedAtMillis, favorite]
-      properties:
-        localId: {type: integer, format: int64}
-        displayName: {type: string, maxLength: 255}
-        mimeType: {type: [string, 'null'], maxLength: 160}
-        sizeBytes: {type: integer, format: int64, minimum: 0}
-        modifiedAtMillis: {type: integer, format: int64}
-        category: {type: [string, 'null'], maxLength: 80}
-        favorite: {type: boolean}
-        note: {type: string, maxLength: 500}
-        parentDisplayName: {type: [string, 'null'], maxLength: 120}
     ActivityCandidate:
       type: object
       required: [activityId, action, fileName, detail, occurredAtMillis, source]
@@ -1205,45 +1019,6 @@ components:
         occurredAtMillis: {type: integer, format: int64, minimum: 0}
         localFileId: {type: [integer, 'null'], format: int64}
         source: {type: string, maxLength: 40}
-    SendMessageRequest:
-      type: object
-      required: [clientMessageId, content, responseMode]
-      properties:
-        clientMessageId: {type: string, format: uuid}
-        content: {type: string, minLength: 1, maxLength: 10000}
-        attachmentIds:
-          type: array
-          maxItems: 5
-          items: {type: string, format: uuid}
-        candidateFiles:
-          type: array
-          maxItems: 30
-          items: {$ref: '#/components/schemas/CandidateFile'}
-        activityCandidates:
-          type: array
-          maxItems: 30
-          items: {$ref: '#/components/schemas/ActivityCandidate'}
-        queryPlanId:
-          type: string
-          format: uuid
-          description: 第一阶段返回的查询计划 ID；可选以兼容旧版客户端
-        activityQueryPlanId:
-          type: string
-          format: uuid
-          description: 第一阶段返回的时间线查询计划 ID
-        assistantTone:
-          type: string
-          enum: [FRIENDLY, HUMOROUS, PLAYFUL, PROFESSIONAL, CONCISE, CUSTOM]
-          default: HUMOROUS
-          description: 本次 Agent 回复使用的表达风格；可选以兼容旧版客户端
-        customToneInstruction:
-          type: [string, 'null']
-          maxLength: 300
-          description: assistantTone=CUSTOM 时使用的自定义表达方式
-        responseMode:
-          type: string
-          enum: [ANSWER_ONLY, PLAN_ONLY, ANSWER_AND_PLAN]
-
     AgentChatRequest:
       type: object
       required: [question, deviceId]
@@ -1289,6 +1064,15 @@ components:
           type: [string, 'null']
           maxLength: 64
           description: ACTIVITY 使用的客户端当前时间；缺省时由服务端按 timezone 生成
+        activityQueryPlanId:
+          type: [string, 'null']
+          format: uuid
+          description: Activity 第一阶段计划 ID；传入时直接执行第二阶段，不再重新路由
+        activityCandidates:
+          type: array
+          maxItems: 30
+          description: Android 按 activityQueryPlan 查询出的只读时间线候选；允许为空
+          items: {$ref: '#/components/schemas/ActivityCandidate'}
         virtualCategories:
           type: array
           maxItems: 100
@@ -1323,7 +1107,6 @@ components:
           type: string
           enum: [FIND, ACTIVITY, RENAME, MOVE, DELETE_FILE, FAVORITE, CATEGORY, CHAT]
         answer: {type: [string, 'null']}
-        queryPlan: {type: [object, 'null']}
         activityQueryPlan:
           oneOf:
             - $ref: '#/components/schemas/ActivityQueryPlan'
@@ -1380,22 +1163,6 @@ components:
           additionalProperties: true
         requiresConfirmation: {type: boolean}
         expiresAt: {type: string, format: date-time}
-    Usage:
-      type: object
-      required: [promptTokens, completionTokens, totalTokens]
-      properties:
-        promptTokens: {type: integer, minimum: 0}
-        completionTokens: {type: integer, minimum: 0}
-        totalTokens: {type: integer, minimum: 0}
-    AgentResponse:
-      type: object
-      required: [userMessageId, assistantMessage, usage]
-      properties:
-        userMessageId: {type: string, format: uuid}
-        assistantMessage: {$ref: '#/components/schemas/Message'}
-        plan: {oneOf: [{$ref: '#/components/schemas/AgentPlan'}, {type: 'null'}]}
-        usage: {$ref: '#/components/schemas/Usage'}
-
     PlanDecisionRequest:
       type: object
       required: [decision, decidedAt]

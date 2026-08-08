@@ -1,6 +1,5 @@
 package com.filemate.server.service.impl;
 
-import cn.hutool.extra.spring.SpringUtil;
 import com.filemate.server.agent.Agent;
 import com.filemate.server.domain.dto.AgentChatRequestDTO;
 import com.filemate.server.domain.vo.AgentChatResponseVO;
@@ -16,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,6 +34,7 @@ public class AgentServiceImpl implements IAgentChatService {
     private final IDeviceResolutionService deviceResolutionService;
     private final IConversationService conversationService;
     private final AgentChatReplayService agentChatReplayService;
+    private final List<Agent> agents;
     private final ConcurrentHashMap<String, Object> chatLocks = new ConcurrentHashMap<>();
 
     @Override
@@ -88,6 +89,31 @@ public class AgentServiceImpl implements IAgentChatService {
             );
         }
 
+        boolean activityCompletion = request.getActivityQueryPlanId() != null
+                && !request.getActivityQueryPlanId().isBlank();
+        boolean hasActivityCandidates = request.getActivityCandidates() != null
+                && !request.getActivityCandidates().isEmpty();
+        if (!activityCompletion && hasActivityCandidates) {
+            throw new BusinessException(
+                    ApiErrorCode.VALIDATION_ERROR,
+                    "activityCandidates require activityQueryPlanId"
+            );
+        }
+        if (activityCompletion) {
+            if (request.getSelectedFileUids() != null && !request.getSelectedFileUids().isEmpty()) {
+                throw new BusinessException(
+                        ApiErrorCode.VALIDATION_ERROR,
+                        "selectedFileUids cannot be used with an activity result"
+                );
+            }
+            Agent activityAgent = findAgentByType(AgentTypeEnum.ACTIVITY);
+            if (activityAgent == null) {
+                throw new BusinessException(ApiErrorCode.AGENT_NOT_SUPPORTED, "Activity agent is not enabled");
+            }
+            return activityAgent.process(
+                    conversationId, request, internalDeviceId, deepSeekApiKey, principalId, principalType);
+        }
+
         Agent routeAgent = findAgentByType(AgentTypeEnum.ROUTE);
         if (routeAgent == null) {
             throw new BusinessException(ApiErrorCode.AGENT_NOT_SUPPORTED, "路由智能体未启用");
@@ -116,7 +142,7 @@ public class AgentServiceImpl implements IAgentChatService {
 
     private Agent findAgentByType(AgentTypeEnum agentType) {
         if (agentType == null) return null;
-        for (Agent agent : SpringUtil.getBeansOfType(Agent.class).values()) {
+        for (Agent agent : agents) {
             if (agent.getAgentType() == agentType) return agent;
         }
         return null;
