@@ -17,7 +17,9 @@ public class SyncChangesDTO {
     @NotBlank
     @Pattern(regexp = "^[0-9a-fA-F-]{36}$")
     private String deviceId;
-
+/**
+ * 设备的生成 ID。
+ */
     @NotBlank
     @Pattern(regexp = "^[0-9a-fA-F-]{36}$")
     private String generationId;
