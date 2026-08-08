@@ -84,7 +84,9 @@ public class AgentPlanOutputValidator {
         if (affectedIds.size() > 30) {
             throw invalid("affectedFileIds 不能超过 30 个");
         }
-        if (action.isMutation() && affectedIds.isEmpty()) {
+        if (action.isMutation()
+                && action != AgentAction.CREATE_VIRTUAL_CATEGORY
+                && affectedIds.isEmpty()) {
             throw invalid("变更计划必须包含 affectedFileIds");
         }
 
@@ -126,7 +128,9 @@ public class AgentPlanOutputValidator {
                     throw invalid("重命名计划必须且只能包含一个文件");
                 }
                 String newName = requiredString(rawParameters, "newName", 255);
-                if (newName.contains("/") || newName.contains("\\")) {
+                if (".".equals(newName) || "..".equals(newName)
+                        || newName.contains("/") || newName.contains("\\")
+                        || newName.chars().anyMatch(Character::isISOControl)) {
                     throw invalid("newName 不能包含路径分隔符");
                 }
                 yield immutableParameters(Map.of("newName", newName));
@@ -178,6 +182,14 @@ public class AgentPlanOutputValidator {
                         && !Boolean.FALSE.equals(rawParameters.get("createIfMissing"));
                 normalized.put("createIfMissing", createIfMissing);
                 yield immutableParameters(normalized);
+            }
+            case CREATE_VIRTUAL_CATEGORY -> {
+                requireOnly(rawParameters, Set.of("categoryName"));
+                if (!affectedIds.isEmpty()) {
+                    throw invalid("Category creation cannot contain affectedFileIds");
+                }
+                String categoryName = requiredString(rawParameters, "categoryName", 20);
+                yield immutableParameters(Map.of("categoryName", categoryName));
             }
             default -> immutableParameters(rawParameters);
         };

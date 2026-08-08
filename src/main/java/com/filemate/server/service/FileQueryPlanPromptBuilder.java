@@ -54,6 +54,8 @@ public class FileQueryPlanPromptBuilder {
             “超过 100MB 的视频”使用 VIDEO 和 minimumSizeBytes=104857600。
             “收藏的 Word 文档”使用 WORD 和 favoriteOnly=true。
             模糊文件名只能放入 keywords。
+            关键词 keywords 只能包含非空、非空白字符串；没有文件名关键词时必须返回空数组 []，禁止返回 [""]。
+            directory 等文本条件同样禁止空字符串或纯空白字符串。
             """;
 
     public QueryPlannerPrompt build(FileQueryPlanRequestDTO request) {

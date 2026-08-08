@@ -1,5 +1,7 @@
 package com.filemate.server.domain.dto;
 
+import com.filemate.server.enums.FileQuerySortDirection;
+import com.filemate.server.enums.FileQuerySortField;
 import lombok.Data;
 
 import java.util.List;
@@ -14,4 +16,7 @@ public class FileSearchParams {
     private String directory;       // 父目录名 或 sourceType
     private Long sizeMin;           // 最小字节
     private Long sizeMax;           // 最大字节
+    private FileQuerySortField sortField;
+    private FileQuerySortDirection sortDirection;
+    private Integer limit;
 }

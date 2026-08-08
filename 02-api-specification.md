@@ -215,9 +215,91 @@ JWT 中至少包含：
   "status": "COMPLETED",
   "attachments": [],
   "plan": null,
+  "files": [
+    {
+      "fileUid": "7c2f2b3d-6b7b-4b08-8f1c-24fc68e8f8a2",
+      "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51",
+      "localFileId": 1201,
+      "displayName": "档案转递说明.pdf",
+      "extension": "pdf",
+      "category": "PDF",
+      "sizeBytes": 128430,
+      "modifiedAtMillis": 1752575400000,
+      "parentDisplayName": "Documents"
+    }
+  ],
   "createdAt": "2026-07-15T10:30:00Z"
 }
 ```
+
+`files` 在 FIND 搜索结果、DELETE_FILE 候选结果和删除计划目标中包含文件卡片；普通聊天消息返回空数组。
+`localFileId` 可能为 `null`，表示云端索引中已没有对应的本地索引记录，客户端应将该卡片显示为“文件已被删除”。
+
+### 3.7 统一智能体聊天入口与本地操作计划
+
+`POST /conversations/{conversationId}/messages/chat`
+
+自然语言首次请求：
+
+```json
+{
+  "question": "删除上周的周报",
+  "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51"
+}
+```
+
+多个文件存在歧义时返回 `responseType=FILE_LIST`、`route=DELETE_FILE` 和候选文件，且不创建计划。用户选择候选后再次请求：
+
+```json
+{
+  "question": "删除选中的文件",
+  "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51",
+  "selectedFileUids": [
+    "7c2f2b3d-6b7b-4b08-8f1c-24fc68e8f8a2"
+  ]
+}
+```
+
+- `selectedFileUids` 最多 30 个、不可重复，只能用于明确的 `DELETE_FILE`、`RENAME`、`MOVE`、`FAVORITE` 或 `CATEGORY` 请求。
+- 后端按当前主体和当前设备重新解析全部 UID；任一文件不存在、已删除、不可执行或不属于当前设备时，整体返回 `VALIDATION_ERROR`。
+- 安全目标返回 `responseType=CONFIRMATION_REQUIRED`，同时携带 `files` 和 `plan`。
+- DELETE_FILE 计划固定为 `MOVE_TO_TRASH`、`parameters={}`、`requiresConfirmation=true`，有效期 15 分钟。
+- 后端只生成计划，不访问设备文件系统；真实文件由 Android 确认后移入安全回收站。
+
+同一入口已启用 `FIND`、`ACTIVITY`、`RENAME`、`MOVE`、`DELETE_FILE`、`FAVORITE`、`CATEGORY` 和 `CHAT`。`COPY`、`MKDIR`、`DELETE_DIR` 仍保留服务端枚举以兼容历史数据，但不在路由可用列表中；若内部路由意外返回未注册智能体，接口返回 `AGENT_NOT_SUPPORTED`，不返回 500。
+
+`ACTIVITY` 请求可附带以下上下文字段：
+
+```json
+{
+  "question": "查询昨天查看过的文件",
+  "deviceId": "8b2f4e5a-7d25-4de1-a9a3-9e8d3d1b0b51",
+  "clientRequestId": "bb3752c8-d89a-46cc-aee4-f85e0fdcc9bd",
+  "locale": "zh-CN",
+  "timezone": "Asia/Shanghai",
+  "clientNow": "2026-08-05T10:00:00+08:00"
+}
+```
+
+首次响应为 `responseType=LOCAL_ACTIVITY_QUERY_PLAN`、`route=ACTIVITY`，计划位于 `activityQueryPlan`。Android 在本地 `file_activities` 执行，再使用现有 `POST /messages` 提交 `activityQueryPlanId` 和最多 30 条 `activityCandidates`。该中间计划不写入消息表。
+
+`CATEGORY` 请求可附带最多 100 条 `virtualCategories` 最小快照，每项只包含 `categoryId`、`categoryName`、`fileCount`。后端据此校验分类存在性及 ID/名称一致性；真实分类创建与成员更新仍由 Android 本地原子执行。
+
+### 3.4 统一聊天幂等、附件与最终消息
+
+新 Android 调用 `/messages/chat` 时同时发送：
+
+- `clientMessageId`：每个逻辑消息固定 UUID，网络重试必须复用；同 ID 同指纹重放原响应，同 ID 不同指纹返回 `DUPLICATE_CLIENT_MESSAGE`。
+- `attachmentIds`：最多 5 个，仅允许当前会话中 `READY` 或 `TRUNCATED` 且尚未关联其他消息的附件。
+- `assistantTone`、`customToneInstruction`：只影响最终可见文本，不参与 ROUTE 与结构化意图 JSON。
+
+最终响应同时返回 `userMessageId` 和完整 `assistantMessage`；`answer/files/plan/activityQueryPlan` 为兼容字段继续保留。`LOCAL_ACTIVITY_QUERY_PLAN` 是中间结果，不写消息，因此两个消息字段为空；Android 提交活动候选（包括空数组）后才生成最终消息。
+
+附件摘要是不可信只读上下文，不能提供文件 UID、本地 ID、路径、URI、操作类型或确认状态。真实操作目标只来自当前主体、当前设备的云端索引和 `selectedFileUids`。
+
+### 3.5 账号与访客文件索引
+
+设备注册、基线、增量、同步状态及设备查询同时支持 `ACCOUNT` 与 `GUEST`。账号所有权固定为 `userId=<principalId> AND guestId IS NULL`；访客固定为 `guestId=<principalId> AND userId IS NULL`。其他主体类型直接拒绝，不得回退成访客条件。
 
 ## 4. 附件接口
 
@@ -417,6 +499,7 @@ Agent；有关联且仍存在的文件同时放入 `candidateFiles`。后端不�
 - `MOVE`
 - `MOVE_TO_TRASH`
 - `TOGGLE_FAVORITE`
+- `CREATE_VIRTUAL_CATEGORY`
 - `ADD_TO_VIRTUAL_CATEGORY`
 - `REMOVE_FROM_VIRTUAL_CATEGORY`
 - `CLEANUP_SUGGESTION`
@@ -426,8 +509,8 @@ Agent；有关联且仍存在的文件同时放入 `candidateFiles`。后端不�
 
 #### 通用文件操作计划约束
 
-- `affectedFileIds` 必须非空、去重、最多 30 个，并且全部属于本轮 `candidateFiles`。
-- `RENAME`、`MOVE`、`MOVE_TO_TRASH`、`TOGGLE_FAVORITE`、`ADD_TO_VIRTUAL_CATEGORY`、`REMOVE_FROM_VIRTUAL_CATEGORY` 必须由后端强制设置 `requiresConfirmation=true`。
+- `affectedFileIds` 必须去重、最多 30 个，并且全部属于本轮可信候选文件；只有 `CREATE_VIRTUAL_CATEGORY` 允许为空。
+- `RENAME`、`MOVE`、`MOVE_TO_TRASH`、`TOGGLE_FAVORITE`、`CREATE_VIRTUAL_CATEGORY`、`ADD_TO_VIRTUAL_CATEGORY`、`REMOVE_FROM_VIRTUAL_CATEGORY` 必须由后端强制设置 `requiresConfirmation=true`。
 - 只读查询不得伪装成变更动作；变更动作也不得以 `SEARCH` 绕过确认。
 - 后端必须按 Action 使用独立参数校验器，不能只接受任意 `Map<String,Object>` 后原样下发。
 - 参数校验失败统一返回 `AGENT_OUTPUT_INVALID`，不得让 Android 尝试执行不完整计划。
@@ -497,15 +580,33 @@ P1 每个重命名计划只允许一个文件：
   "summary": "将 2 个文件移动到用户选择的目录",
   "affectedFileIds": [1201, 1202],
   "parameters": {
-    "destinationMode": "USER_PICKER"
+    "targetMode": "USER_PICKER"
   },
   "requiresConfirmation": true
 }
 ```
 
-- P1 的 `destinationMode` 只允许 `USER_PICKER`。
+- `targetMode` 固定为 `USER_PICKER`。
 - 请求和计划中禁止出现 `targetTreeUri`、`content://` URI 或真实私有目录路径。
 - Android 在确认后通过系统目录选择器获得目标位置；后端只接收成功/失败回执。
+
+#### `CREATE_VIRTUAL_CATEGORY` 参数约定
+
+创建空分类不需要文件目标：
+
+```json
+{
+  "action": "CREATE_VIRTUAL_CATEGORY",
+  "summary": "创建虚拟分类“简历”",
+  "affectedFileIds": [],
+  "parameters": {"categoryName": "简历"},
+  "requiresConfirmation": true
+}
+```
+
+- 分类名称去除首尾空格后为 1～20 个字符，同名比较忽略大小写。
+- Android 执行结果的 `items` 必须为空，状态只允许 `SUCCEEDED` 或 `FAILED`。
+- 失败时计划级 `errorCode` 必填，可选 `message`；该动作没有逐文件错误项。
 
 #### `ADD_TO_VIRTUAL_CATEGORY` 参数约定
 
@@ -533,7 +634,7 @@ P1 每个重命名计划只允许一个文件：
 - `createIfMissing=true` 表示 Android 可以在用户确认后创建分类；后端自身不得创建本地分类。
 - `createIfMissing=false` 且没有匹配分类时，Agent 应询问用户或返回不可执行说明，不得生成虚假分类 ID。
 - `affectedFileIds` 必须非空，且全部来自本轮 `candidateFiles`。
-- `contextFileIds` 非空时，Agent 应优先从其中选择目标文件；不得把无关候选文件加入计划。
+- `selectedFileUids` 非空时，服务端只使用这些可信目标，不得把其他候选文件加入计划。
 - 后端无条件将本动作的 `requiresConfirmation` 规范化为 `true`。
 
 响应：

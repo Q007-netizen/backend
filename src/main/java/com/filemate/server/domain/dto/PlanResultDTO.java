@@ -28,6 +28,12 @@ public class PlanResultDTO {
     @NotNull
     private Instant completedAt;
 
+    @Size(max = 64)
+    private String errorCode;
+
+    @Size(max = 500)
+    private String message;
+
     @Data
     public static class Item {
         @NotNull

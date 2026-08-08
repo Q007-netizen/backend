@@ -6,6 +6,9 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+/**
+ * 候选文件DTO
+ */
 @Data
 public class CandidateFileDTO {
 

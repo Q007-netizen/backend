@@ -1,13 +1,10 @@
 package com.filemate.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.filemate.server.domain.dto.*;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
-import com.filemate.server.domain.dto.ActivityCandidateDTO;
-import com.filemate.server.domain.dto.AgentModelOutputDTO;
-import com.filemate.server.domain.dto.CandidateFileDTO;
-import com.filemate.server.domain.dto.SendMessageDTO;
 import com.filemate.server.domain.po.FmAgentPlan;
 import com.filemate.server.domain.po.FmAgentPlanItem;
 import com.filemate.server.domain.po.FmApiUsageLog;
@@ -209,14 +206,6 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
     }
 
     /**
-     * 聊天（测试）。
-     */
-    @Override
-    public String chat(String question, String conversationId, Long principalId, String principalType) {
-        return "";
-    }
-
-    /**
      * 创建一个请求准备对象。
      */
     private RequestResolution resolveRequest(
@@ -292,12 +281,7 @@ public class AgentMessageServiceImpl implements IAgentMessageService {
                     "第二阶段活动候选不能超过 30 条"
             );
         }
-        if (activityQueryPlan != null && activityCandidates.isEmpty()) {
-            throw new BusinessException(
-                    ApiErrorCode.FILE_QUERY_PLAN_INVALID,
-                    "活动查询计划必须携带 Android 本地筛选结果"
-            );
-        }
+        // 空列表是合法查询结果，后端仍需生成“没有匹配活动”的最终可见回复。
         validateResponseModeForQueryPlan(request, queryPlan);
 
         //判断title是否为空，如果为空替换成request.getContent()的前20个字符作为title

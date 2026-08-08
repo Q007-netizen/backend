@@ -346,6 +346,41 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /conversations/{conversationId}/messages/chat:
+    post:
+      tags: [Agent]
+      summary: Agent 聊天、文件与时间线查询及本地操作计划
+      operationId: chatAgent
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/DeepSeekApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentChatRequest'
+      responses:
+        '200':
+          description: 聊天、候选文件、本地活动查询计划或待确认操作计划
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AgentChatResponse'
+        '400':
+          description: 请求参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /conversations/{conversationId}/messages/stream:
     post:
       tags: [Agent]
@@ -617,6 +652,25 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /sync/baseline/categories:
+    post:
+      tags: [CloudSync]
+      summary: Upload virtual categories and category-file relations
+      operationId: uploadVirtualCategoryBaselineBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BaselineCategoriesRequest'}
+      responses:
+        '200':
+          description: Batch accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BaselineBatchEnvelope'}
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /sync/changes:
     post:
       tags: [CloudSync]
@@ -791,13 +845,17 @@ components:
         appVersion: {type: string, maxLength: 40}
     DeviceSyncState:
       type: object
-      required: [deviceId, generationId, baselineStatus, expectedFileCount, receivedFileCount, lastClientSequence, lastServerRevision]
+      required: [deviceId, generationId, baselineStatus, expectedFileCount, receivedFileCount, expectedCategoryCount, receivedCategoryCount, expectedRelationCount, receivedRelationCount, lastClientSequence, lastServerRevision]
       properties:
         deviceId: {type: string, format: uuid}
         generationId: {type: string, format: uuid}
         baselineStatus: {type: string, enum: [NOT_STARTED, UPLOADING, COMPLETED, FAILED]}
         expectedFileCount: {type: integer, format: int64, minimum: 0}
         receivedFileCount: {type: integer, format: int64, minimum: 0}
+        expectedCategoryCount: {type: integer, format: int64, minimum: 0}
+        receivedCategoryCount: {type: integer, format: int64, minimum: 0}
+        expectedRelationCount: {type: integer, format: int64, minimum: 0}
+        receivedRelationCount: {type: integer, format: int64, minimum: 0}
         lastClientSequence: {type: integer, format: int64, minimum: 0}
         lastServerRevision: {type: integer, format: int64, minimum: 0}
         lastSyncAt: {type: [string, 'null'], format: date-time}
@@ -809,12 +867,16 @@ components:
             data: {$ref: '#/components/schemas/DeviceSyncState'}
     BaselineStartRequest:
       type: object
-      required: [deviceId, generationId, expectedFileCount, expectedDigest]
+      required: [deviceId, generationId, expectedFileCount, expectedDigest, expectedCategoryCount, expectedRelationCount]
       properties:
         deviceId: {type: string, format: uuid}
         generationId: {type: string, format: uuid}
         expectedFileCount: {type: integer, format: int64, minimum: 0}
         expectedDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        expectedCategoryCount: {type: integer, format: int64, minimum: 0}
+        expectedRelationCount: {type: integer, format: int64, minimum: 0}
+        expectedCategoryDigest: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+        expectedRelationDigest: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
     BaselineFileItem:
       type: object
       description: 仅包含 Agent 查询所需元数据；禁止 URI、路径、正文、备注和文件内容哈希。
@@ -849,7 +911,7 @@ components:
         files:
           type: array
           minItems: 1
-          maxItems: 100
+          maxItems: 500
           items: {$ref: '#/components/schemas/BaselineFileItem'}
     BaselineCompleteRequest:
       type: object
@@ -857,13 +919,49 @@ components:
       properties:
         deviceId: {type: string, format: uuid}
         generationId: {type: string, format: uuid}
+    BaselineCategoryItem:
+      type: object
+      required: [categoryUid, name, clientVersion]
+      properties:
+        categoryUid: {type: string, format: uuid}
+        name: {type: string, maxLength: 120}
+        colorToken: {type: [string, 'null'], maxLength: 32}
+        iconToken: {type: [string, 'null'], maxLength: 32}
+        sortOrder: {type: integer}
+        clientVersion: {type: integer, format: int64, minimum: 1}
+    BaselineCategoryRelationItem:
+      type: object
+      required: [relationUid, categoryUid, fileUid, assigned, clientVersion]
+      properties:
+        relationUid: {type: string, format: uuid}
+        categoryUid: {type: string, format: uuid}
+        fileUid: {type: string, format: uuid}
+        assigned: {type: boolean}
+        clientVersion: {type: integer, format: int64, minimum: 1}
+    BaselineCategoriesRequest:
+      type: object
+      required: [deviceId, generationId, batchId, categories, relations]
+      properties:
+        deviceId: {type: string, format: uuid}
+        generationId: {type: string, format: uuid}
+        batchId: {type: string, format: uuid}
+        categories:
+          type: array
+          maxItems: 500
+          items: {$ref: '#/components/schemas/BaselineCategoryItem'}
+        relations:
+          type: array
+          maxItems: 1000
+          items: {$ref: '#/components/schemas/BaselineCategoryRelationItem'}
     BaselineBatch:
       type: object
-      required: [batchId, acceptedCount, receivedFileCount, duplicate]
+      required: [batchId, acceptedCount, receivedFileCount, receivedCategoryCount, receivedRelationCount, duplicate]
       properties:
         batchId: {type: string, format: uuid}
-        acceptedCount: {type: integer, minimum: 0, maximum: 100}
+        acceptedCount: {type: integer, minimum: 0, maximum: 1500}
         receivedFileCount: {type: integer, format: int64, minimum: 0}
+        receivedCategoryCount: {type: integer, format: int64, minimum: 0}
+        receivedRelationCount: {type: integer, format: int64, minimum: 0}
         duplicate: {type: boolean}
     BaselineBatchEnvelope:
       allOf:
@@ -990,6 +1088,10 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Attachment'}
         plan: {oneOf: [{$ref: '#/components/schemas/AgentPlan'}, {type: 'null'}]}
+        files:
+          type: array
+          description: FIND 智能体消息关联的文件卡片；普通消息返回空数组
+          items: {$ref: '#/components/schemas/AgentFile'}
         createdAt: {type: string, format: date-time}
     MessagePage:
       type: object
@@ -1142,9 +1244,126 @@ components:
           type: string
           enum: [ANSWER_ONLY, PLAN_ONLY, ANSWER_AND_PLAN]
 
+    AgentChatRequest:
+      type: object
+      required: [question, deviceId]
+      properties:
+        clientMessageId:
+          type: [string, 'null']
+          format: uuid
+          description: Android 每个逻辑消息生成的幂等键；同 ID 不同内容返回 DUPLICATE_CLIENT_MESSAGE
+        question: {type: string, minLength: 1, maxLength: 4000}
+        deviceId: {type: string, format: uuid}
+        attachmentIds:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: 当前会话中 READY 或 TRUNCATED 的附件；只作为不可信只读语义上下文
+          items: {type: string, format: uuid}
+        assistantTone:
+          type: [string, 'null']
+          enum: [FRIENDLY, HUMOROUS, PLAYFUL, PROFESSIONAL, CONCISE, CUSTOM, null]
+        customToneInstruction:
+          type: [string, 'null']
+          maxLength: 300
+        selectedFileUids:
+          type: array
+          maxItems: 30
+          uniqueItems: true
+          description: 用户明确选择的稳定文件 UUID；仅 DELETE_FILE、RENAME、MOVE、FAVORITE、CATEGORY 可使用
+          items: {type: string, format: uuid}
+        clientRequestId:
+          type: [string, 'null']
+          format: uuid
+          description: ACTIVITY 查询幂等键；缺省时由服务端生成
+        locale:
+          type: [string, 'null']
+          maxLength: 35
+          default: zh-CN
+        timezone:
+          type: [string, 'null']
+          maxLength: 64
+          default: Asia/Shanghai
+          description: ACTIVITY 相对时间计算使用的 IANA 时区
+        clientNow:
+          type: [string, 'null']
+          maxLength: 64
+          description: ACTIVITY 使用的客户端当前时间；缺省时由服务端按 timezone 生成
+        virtualCategories:
+          type: array
+          maxItems: 100
+          description: CATEGORY 校验使用的 Android 本地虚拟分类最小快照
+          items: {$ref: '#/components/schemas/VirtualCategorySummary'}
+
+    VirtualCategorySummary:
+      type: object
+      required: [categoryId, categoryName, fileCount]
+      properties:
+        categoryId: {type: string, minLength: 1, maxLength: 64}
+        categoryName: {type: string, minLength: 1, maxLength: 20}
+        fileCount: {type: integer, minimum: 0}
+
+    AgentChatResponse:
+      type: object
+      required: [responseType, route, answer, files]
+      properties:
+        userMessageId:
+          type: [string, 'null']
+          format: uuid
+          description: 最终可见回复对应的服务端用户消息；中间活动查询计划为空
+        assistantMessage:
+          oneOf:
+            - $ref: '#/components/schemas/Message'
+            - type: 'null'
+          description: 服务端原子持久化后的完整助手消息；中间活动查询计划为空
+        responseType:
+          type: string
+          enum: [ANSWER, FILE_LIST, CONFIRMATION_REQUIRED, LOCAL_ACTIVITY_QUERY_PLAN]
+        route:
+          type: string
+          enum: [FIND, ACTIVITY, RENAME, MOVE, DELETE_FILE, FAVORITE, CATEGORY, CHAT]
+        answer: {type: [string, 'null']}
+        queryPlan: {type: [object, 'null']}
+        activityQueryPlan:
+          oneOf:
+            - $ref: '#/components/schemas/ActivityQueryPlan'
+            - type: 'null'
+        plan:
+          oneOf:
+            - $ref: '#/components/schemas/AgentPlan'
+            - type: 'null'
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentFile'
+
+    AgentFile:
+      type: object
+      required: [fileUid, deviceId, displayName]
+      properties:
+        fileUid: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+        localFileId:
+          type: [integer, 'null']
+          format: int64
+          description: 本地索引记录已不存在时为空；客户端应将该文件显示为已删除
+        displayName: {type: string, maxLength: 255}
+        extension: {type: [string, 'null'], maxLength: 24}
+        category: {type: [string, 'null'], maxLength: 40}
+        sizeBytes:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: 文件索引已不存在且消息引用未保存该快照时为空
+        modifiedAtMillis:
+          type: [integer, 'null']
+          format: int64
+          description: 文件索引已不存在且消息引用未保存该快照时为空
+        parentDisplayName: {type: [string, 'null'], maxLength: 120}
+
     AgentAction:
       type: string
-      enum: [SEARCH, RENAME, MOVE, MOVE_TO_TRASH, TOGGLE_FAVORITE, ADD_TO_VIRTUAL_CATEGORY, REMOVE_FROM_VIRTUAL_CATEGORY, CLEANUP_SUGGESTION, ANSWER_ONLY]
+      enum: [SEARCH, RENAME, MOVE, MOVE_TO_TRASH, TOGGLE_FAVORITE, CREATE_VIRTUAL_CATEGORY, ADD_TO_VIRTUAL_CATEGORY, REMOVE_FROM_VIRTUAL_CATEGORY, CLEANUP_SUGGESTION, ANSWER_ONLY]
     AgentPlan:
       type: object
       required: [planId, action, summary, affectedFileIds, parameters, requiresConfirmation, expiresAt]
@@ -1216,3 +1435,11 @@ components:
           type: array
           items: {$ref: '#/components/schemas/PlanResultItem'}
         completedAt: {type: string, format: date-time}
+        errorCode:
+          type: [string, 'null']
+          maxLength: 64
+          description: CREATE_VIRTUAL_CATEGORY 零文件计划失败时必填
+        message:
+          type: [string, 'null']
+          maxLength: 500
+          description: 零文件计划的脱敏结果说明

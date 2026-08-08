@@ -24,6 +24,7 @@ public class MessageVO {
     private List<AttachmentRefVO> attachments;
     private Object plan;
     private String createdAt;
+    private List<AgentFileVO> files;// 关联的文件列表
 
     @Data
     @Builder

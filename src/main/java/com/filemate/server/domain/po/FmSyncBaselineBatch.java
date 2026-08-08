@@ -16,6 +16,7 @@ public class FmSyncBaselineBatch {
     private Long id;
     private Long sessionId;
     private String batchId;
+    private String batchType;
     private String payloadHash;
     private Integer itemCount;
     @TableField(fill = FieldFill.INSERT)

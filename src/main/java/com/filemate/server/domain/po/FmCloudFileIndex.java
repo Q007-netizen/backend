@@ -18,7 +18,7 @@ public class FmCloudFileIndex {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long deviceId;
-    private String generationId;
+    private String generationId;// 文件生成 ID
     private String fileUid;
     private Long localFileId;
     private String displayName;

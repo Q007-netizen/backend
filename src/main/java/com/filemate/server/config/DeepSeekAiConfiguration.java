@@ -13,12 +13,15 @@ import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
 import org.springframework.ai.deepseek.DeepSeekChatOptions;
 import org.springframework.ai.deepseek.api.DeepSeekApi;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /**
  * 固定账号使用的 DeepSeek 客户端配置。
@@ -35,8 +38,9 @@ public class DeepSeekAiConfiguration {
     @Lazy
     public ChatClient accountDeepSeekChatClient(
             @Value("${spring.ai.deepseek.api-key:}") String apiKey,
-            @Value("${spring.ai.deepseek.chat.model:deepseek-v4-pro}") String defaultModel
-            //Advisor  messageChatMemoryAdvisor
+            @Value("${spring.ai.deepseek.chat.model:deepseek-v4-flash}") String defaultModel,
+            @Qualifier("deepSeekRestClientBuilder") RestClient.Builder restClientBuilder,
+            @Qualifier("deepSeekWebClientBuilder") WebClient.Builder webClientBuilder
     ) {
         if (!StringUtils.hasText(apiKey)) {
             throw new IllegalStateException("DEEPSEEK_API_KEY must be configured for account requests");
@@ -44,6 +48,8 @@ public class DeepSeekAiConfiguration {
 
         DeepSeekApi deepSeekApi = DeepSeekApi.builder()
                 .apiKey(apiKey.trim())
+                .restClientBuilder(restClientBuilder)
+                .webClientBuilder(webClientBuilder)
                 .build();
         DeepSeekChatOptions options = DeepSeekChatOptions.builder()
                 .model(defaultModel)

@@ -5,6 +5,8 @@ import com.filemate.server.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.reactive.function.client.WebClient;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -17,13 +19,17 @@ import static org.mockito.Mockito.when;
 
 class DeepSeekClientFactoryTest {
 
+    private final RestClient.Builder restClientBuilder = RestClient.builder();
+    private final ObjectProvider<WebClient.Builder> webClientBuilderProvider = mock(ObjectProvider.class);
+
     @Test
     void accountUsesReusableContainerClient() {
-        ObjectProvider<ChatClient> provider = provider();
+        ObjectProvider<ChatClient> provider = chatClientProvider();
         ChatClient accountClient = mock(ChatClient.class);
         when(provider.getObject()).thenReturn(accountClient);
         DeepSeekClientFactory factory = new DeepSeekClientFactory(
-                "server-key", "deepseek-v4-pro", provider);
+                "server-key", "deepseek-v4-pro", provider,
+                restClientBuilder, webClientBuilderProvider);
 
         ChatClient selected = factory.create("ACCOUNT", null, "deepseek-chat");
 
@@ -33,9 +39,10 @@ class DeepSeekClientFactoryTest {
 
     @Test
     void missingAccountKeyFailsBeforeCreatingClient() {
-        ObjectProvider<ChatClient> provider = provider();
+        ObjectProvider<ChatClient> provider = chatClientProvider();
         DeepSeekClientFactory factory = new DeepSeekClientFactory(
-                " ", "deepseek-v4-pro", provider);
+                " ", "deepseek-v4-pro", provider,
+                restClientBuilder, webClientBuilderProvider);
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
@@ -49,7 +56,8 @@ class DeepSeekClientFactoryTest {
     @Test
     void guestRequiresRequestScopedKey() {
         DeepSeekClientFactory factory = new DeepSeekClientFactory(
-                "server-key", "deepseek-v4-pro", provider());
+                "server-key", "deepseek-v4-pro", chatClientProvider(),
+                restClientBuilder, webClientBuilderProvider);
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
@@ -61,9 +69,10 @@ class DeepSeekClientFactoryTest {
 
     @Test
     void guestClientCanBeBuiltWithoutUsingAccountBean() {
-        ObjectProvider<ChatClient> provider = provider();
+        ObjectProvider<ChatClient> provider = chatClientProvider();
         DeepSeekClientFactory factory = new DeepSeekClientFactory(
-                "", "deepseek-v4-pro", provider);
+                "", "deepseek-v4-pro", provider,
+                restClientBuilder, webClientBuilderProvider);
 
         ChatClient guestClient = factory.create("GUEST", "temporary-key", "deepseek-chat");
 
@@ -73,7 +82,7 @@ class DeepSeekClientFactoryTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static ObjectProvider<ChatClient> provider() {
+    private static ObjectProvider<ChatClient> chatClientProvider() {
         return mock(ObjectProvider.class);
     }
 }

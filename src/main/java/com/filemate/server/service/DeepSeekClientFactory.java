@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /**
  * 创建 DeepSeek 聊天客户端。
@@ -21,16 +23,24 @@ public class DeepSeekClientFactory {
     private final String serverApiKey;
     private final String defaultModel;
     private final ObjectProvider<ChatClient> accountChatClientProvider;
+    private final RestClient.Builder restClientBuilder;
+    private final ObjectProvider<WebClient.Builder> webClientBuilderProvider;
 
     public DeepSeekClientFactory(
             @Value("${spring.ai.deepseek.api-key:}") String serverApiKey,
-            @Value("${spring.ai.deepseek.chat.model:deepseek-v4-pro}") String defaultModel,
+            @Value("${spring.ai.deepseek.chat.model:deepseek-v4-flash}") String defaultModel,
             @Qualifier("accountDeepSeekChatClient")
-            ObjectProvider<ChatClient> accountChatClientProvider
+            ObjectProvider<ChatClient> accountChatClientProvider,
+            @Qualifier("deepSeekRestClientBuilder")
+            RestClient.Builder restClientBuilder,
+            @Qualifier("deepSeekWebClientBuilder")
+            ObjectProvider<WebClient.Builder> webClientBuilderProvider
     ) {
         this.serverApiKey = serverApiKey;
         this.defaultModel = defaultModel;
         this.accountChatClientProvider = accountChatClientProvider;
+        this.restClientBuilder = restClientBuilder;
+        this.webClientBuilderProvider = webClientBuilderProvider;
     }
 
     public ChatClient create(String principalType, String userApiKey, String model) {
@@ -46,10 +56,15 @@ public class DeepSeekClientFactory {
             throw new BusinessException(ApiErrorCode.AI_KEY_REQUIRED);
         }
 
-        DeepSeekApi api = DeepSeekApi.builder()
+        DeepSeekApi.Builder apiBuilder = DeepSeekApi.builder()
                 // 访客 Key 只用于构造本次请求的客户端，不写日志、不进入数据库。
                 .apiKey(userApiKey.trim())
-                .build();
+                .restClientBuilder(restClientBuilder);
+        WebClient.Builder wcb = webClientBuilderProvider.getIfAvailable();
+        if (wcb != null) {
+            apiBuilder.webClientBuilder(wcb);
+        }
+        DeepSeekApi api = apiBuilder.build();
         DeepSeekChatModel chatModel = DeepSeekChatModel.builder()
                 .deepSeekApi(api)
                 .options(requestOptions(model).build())

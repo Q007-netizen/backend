@@ -1,6 +1,7 @@
 package com.filemate.server.controller;
 
 import com.filemate.server.domain.dto.BaselineCompleteDTO;
+import com.filemate.server.domain.dto.BaselineCategoriesDTO;
 import com.filemate.server.domain.dto.BaselineFilesDTO;
 import com.filemate.server.domain.dto.BaselineStartDTO;
 import com.filemate.server.domain.dto.DeviceRegistrationDTO;
@@ -81,6 +82,17 @@ public class CloudSyncController {
     ) {
         return ApiEnvelope.success(
                 cloudSyncService.uploadBaselineFiles(request, principalId(auth), principalType(auth)),
+                RequestContext.getRequestId()
+        );
+    }
+
+    @PostMapping("/sync/baseline/categories")
+    public ApiEnvelope<BaselineBatchVO> categories(
+            @Valid @RequestBody BaselineCategoriesDTO request,
+            Authentication auth
+    ) {
+        return ApiEnvelope.success(
+                cloudSyncService.uploadBaselineCategories(request, principalId(auth), principalType(auth)),
                 RequestContext.getRequestId()
         );
     }

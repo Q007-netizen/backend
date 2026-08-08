@@ -3,7 +3,9 @@ package com.filemate.server.agent;
 import com.filemate.server.config.AIProperties;
 import com.filemate.server.enums.AgentTypeEnum;
 import jakarta.annotation.Resource;
+import org.springframework.stereotype.Component;
 
+@Component
 public class RouteAgent extends AbstractAgent {
 
     @Resource
@@ -16,4 +18,5 @@ public class RouteAgent extends AbstractAgent {
     public AgentTypeEnum getAgentType() {
         return AgentTypeEnum.ROUTE;
     }
+
 }

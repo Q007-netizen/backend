@@ -32,9 +32,10 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-public class ConversationServiceImpl implements IConversationService {
+public class  ConversationServiceImpl implements IConversationService {
 
     private static final Logger log = LoggerFactory.getLogger(ConversationServiceImpl.class);
+    private static final int MAX_TITLE_LENGTH = 200;
 
     private final FmConversationMapper conversationMapper;
     private final FmMessageMapper messageMapper;
@@ -58,7 +59,10 @@ public class ConversationServiceImpl implements IConversationService {
 
     @Override
     @Transactional
-    public ConversationVO create(CreateConversationDTO dto, Long principalId, String principalType) {
+
+
+
+        public ConversationVO create(CreateConversationDTO dto, Long principalId, String principalType) {
         FmConversation conv = new FmConversation();
         conv.setPublicId(UUID.randomUUID().toString());
         // 创建请求允许 title 为 null。数据库字段保持非空，先用空字符串占位，
@@ -68,7 +72,7 @@ public class ConversationServiceImpl implements IConversationService {
         conv.setStatus("ACTIVE");// 默认是激活状态
         conv.setMessageCount(0);
         conv.setAttachmentCount(0);
-        conv.setAgentIdentity(dto.getAgentIdentity());
+        conv.setAgentIdentity(dto.getAgentIdentity() != null ? dto.getAgentIdentity() : 1);
         conv.setCustomParams(dto.getCustomParams());
 
         if ("ACCOUNT".equals(principalType)) {
@@ -108,6 +112,7 @@ public class ConversationServiceImpl implements IConversationService {
         return new CursorPage<>(vos, nextCursor, hasMore);
     }
 
+
     @Override
     public ConversationVO get(String conversationId, Long principalId, String principalType) {
         FmConversation conv = findByPublicId(conversationId);
@@ -118,6 +123,13 @@ public class ConversationServiceImpl implements IConversationService {
         return toVO(conv);
     }
 
+    /**
+     * 更新对话的标题和状态。
+     * @param conversationId 对话的公共 ID
+     * @param dto 更新数据传输对象
+     * @param principalId 当前用户或访客的 ID
+     * @param principalType 当前主体类型，"ACCOUNT" 或 "GUEST"
+     */
     @Override
     @Transactional
     public void update(String conversationId, UpdateConversationDTO dto,
@@ -203,6 +215,27 @@ public class ConversationServiceImpl implements IConversationService {
         return 4;
     }
 
+    @Override
+    public void updateTitle(String conversationId, String title, Long principalId, String principalType) {
+        //根据conversationId查询对话
+        FmConversation conv = conversationMapper.selectOne(
+                new LambdaQueryWrapper<FmConversation>()
+                        .eq(FmConversation::getPublicId, conversationId)
+        );
+        if (conv == null || conv.getDeletedAt() != null) {
+            throw new BusinessException(ApiErrorCode.CONVERSATION_NOT_FOUND);
+        }
+        //检查当前主体是否是该对话的拥有者
+        checkOwnership(conv, principalId, principalType);
+        //如果标题为空，则更新标题
+        String normalizedTitle = title == null ? "" : title.trim();
+        if ((conv.getTitle() == null || conv.getTitle().trim().isEmpty())
+                && !normalizedTitle.isEmpty()) {
+            conv.setTitle(truncateByCodePoint(normalizedTitle, MAX_TITLE_LENGTH));
+        }
+        conversationMapper.updateById(conv);
+    }
+
 
     // ===== 内部方法 =====
 
@@ -222,6 +255,9 @@ public class ConversationServiceImpl implements IConversationService {
         }
     }
 
+    /**
+     * 检查当前主体是否是该对话的拥有者。
+     */
     private void checkOwnership(FmConversation conv, Long principalId, String principalType) {
         boolean ok = "ACCOUNT".equals(principalType)
                 ? conv.getUserId() != null && conv.getUserId().equals(principalId)
@@ -252,5 +288,13 @@ public class ConversationServiceImpl implements IConversationService {
     private String encodeCursor(long id) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(String.valueOf(id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String truncateByCodePoint(String value, int maxLength) {
+        int codePointCount = value.codePointCount(0, value.length());
+        if (codePointCount <= maxLength) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, maxLength));
     }
 }

@@ -1,6 +1,5 @@
 package com.filemate.server.enums;
 
-import cn.hutool.core.util.EnumUtil;
 import lombok.Getter;
 
 /**
@@ -10,12 +9,15 @@ import lombok.Getter;
 public enum AgentTypeEnum {
     ROUTE("ROUTE", "路由智能体"),
     FIND("FIND", "文件查找智能体"),
+    ACTIVITY("ACTIVITY", "文件时间线智能体"),
     COPY("COPY", "文件复制智能体"),
     MOVE("MOVE", "文件移动智能体"),
     MKDIR("MKDIR", "创建目录智能体"),
     RENAME("RENAME", "文件重命名智能体"),
     DELETE_DIR("DELETE_DIR", "删除目录智能体"),
     DELETE_FILE("DELETE_FILE", "删除文件智能体"),
+    FAVORITE("FAVORITE", "文件收藏智能体"),
+    CATEGORY("CATEGORY", "虚拟分类智能体"),
     CHAT("CHAT", "聊天智能体");
 
 
@@ -31,14 +33,5 @@ public enum AgentTypeEnum {
     public String toString() {
         return this.name();
     }
-
-
-    /**
-     * 通过智能体的名称查找枚举
-     */
-    public static AgentTypeEnum agentNameOf(String agentName) {
-        return EnumUtil.getBy(AgentTypeEnum::getAgentName, agentName);
-    }
-
 }
 

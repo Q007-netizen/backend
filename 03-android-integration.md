@@ -83,6 +83,37 @@ interface AttachmentApi {
     @GET("api/v1/attachments/{attachmentId}")
     suspend fun get(@Path("attachmentId") attachmentId: String): ApiEnvelope<AttachmentDto>
 }
+
+interface AgentChatApi {
+    @POST("api/v1/conversations/{conversationId}/messages/chat")
+    suspend fun chat(
+        @Path("conversationId") conversationId: String,
+        @Body request: AgentChatRequestDto,
+    ): ApiEnvelope<AgentChatResponseDto>
+}
+
+@Serializable
+data class AgentChatRequestDto(
+    val clientMessageId: String,
+    val question: String,
+    val deviceId: String,
+    val selectedFileUids: List<String> = emptyList(),
+    val attachmentIds: List<String> = emptyList(),
+    val assistantTone: AgentTone? = null,
+    val customToneInstruction: String? = null,
+    val clientRequestId: String = clientMessageId,
+    val locale: String? = null,
+    val timezone: String? = null,
+    val clientNow: String? = null,
+    val virtualCategories: List<VirtualCategorySummaryDto> = emptyList(),
+)
+
+@Serializable
+data class VirtualCategorySummaryDto(
+    val categoryId: String,
+    val categoryName: String,
+    val fileCount: Int,
+)
 ```
 
 SSE 不建议套用只支持 GET 的浏览器 EventSource。Android 使用 OkHttp 发起 POST，并逐行解析 `event:`、`data:` 和空行边界。
@@ -163,8 +194,7 @@ data class FileQueryPlan(
 第一阶段调用 `POST /api/v1/agent/file-query-plans`。它不创建会话消息；
 Android 收到计划后必须再次校验枚举和范围，再执行 Room 查询。
 
-涉及“时间线、最近打开、昨天新增、修改过、移动过、删除过”等历史活动时，
-改为调用 `POST /api/v1/agent/activity-query-plans`。Android 在
+涉及“时间线、最近打开、昨天新增、修改过、移动过、删除过”等历史活动时，新客户端统一调用 `/messages/chat`，并读取 `LOCAL_ACTIVITY_QUERY_PLAN` 响应中的 `activityQueryPlan`；旧客户端仍可调用 `POST /api/v1/agent/activity-query-plans`。Android 在
 `file_activities` 中本地筛选，并把最多 30 条 `activityCandidates`
 随第二阶段请求发送。能够解析到当前 `IndexedFile` 的活动还应同步放入
 `candidateFiles`，以便聊天消息展示文件卡片并支持后续文件操作。
@@ -219,6 +249,29 @@ data class SendMessageRequest(
 如果本地匹配超过 30 个，按查询计划的排序字段和方向截取；没有匹配文件时，
 仍可调用第二阶段消息接口，让 Agent 根据用户原始问题给出说明或处理误判后的通用问答。
 
+### 5.3 历史消息中的文件卡片
+
+Android 调用 `GET /api/v1/conversations/{conversationId}/messages` 时，
+Assistant 消息可能包含 `files` 字段。普通聊天消息的 `files` 为空数组。
+
+```kotlin
+@Serializable
+data class MessageFile(
+    val fileUid: String,
+    val deviceId: String,
+    val localFileId: Long? = null,
+    val displayName: String,
+    val extension: String? = null,
+    val category: String? = null,
+    val sizeBytes: Long? = null,
+    val modifiedAtMillis: Long? = null,
+    val parentDisplayName: String? = null,
+)
+```
+
+当 `localFileId == null` 或本地 Room 中找不到对应 `fileUid` 时，
+文件卡片应保留文件名并显示“文件已被删除”，不应尝试打开或执行文件操作。
+
 `assistantTone` 和 `customToneInstruction` 从本地偏好读取，每条消息携带一次；
 后端只将其用于本次回复风格，不允许它们改变文件操作及安全规则。
 
@@ -261,6 +314,7 @@ sealed interface AgentStreamState {
 | `MOVE` | 弹出目标目录确认后 `FileRepository.move` |
 | `MOVE_TO_TRASH` | `FileRepository.moveToTrash` |
 | `TOGGLE_FAVORITE` | 新增幂等 `FileRepository.setFavorite(fileId, favorite)` |
+| `CREATE_VIRTUAL_CATEGORY` | 原子创建空虚拟分类，不操作真实文件 |
 | `ADD_TO_VIRTUAL_CATEGORY` | `AppPreferencesStore.createOrAssignCustomCategory` |
 | `REMOVE_FROM_VIRTUAL_CATEGORY` | 同上，`assigned=false`、禁止创建 |
 | `CLEANUP_SUGGESTION` | 打开处理建议页，不直接删除 |
@@ -268,6 +322,8 @@ sealed interface AgentStreamState {
 执行前必须重新查询 Room：文件不存在、已变更或无权限时，不得强行执行，并在 result 接口中逐项回传失败原因。
 
 ### 9.1 创建或复用虚拟分类
+
+`CREATE_VIRTUAL_CATEGORY` 的 `affectedFileIds` 和结果 `items` 都为空。Android 必须以忽略大小写的方式检查重名，并在一次持久化操作中创建分类。成功回传 `status=SUCCEEDED`；失败回传 `status=FAILED`，同时提供计划级 `errorCode` 和可选 `message`，不得伪造文件项。
 
 当 `ADD_TO_VIRTUAL_CATEGORY` 的参数包含 `categoryName` 和 `createIfMissing` 时，Android 按以下顺序执行：
 
@@ -325,6 +381,9 @@ fun createOrAssignCustomCategory(
 #### 移入回收站
 
 - Agent 的“删除”统一映射到 `MOVE_TO_TRASH`。
+- 首次 `/messages/chat` 返回多个候选文件时，不得执行删除；用户勾选后将候选卡片中的 `fileUid` 放入 `selectedFileUids` 再次请求。
+- 收到 `CONFIRMATION_REQUIRED` 后展示响应中的 `files` 和 `plan`，用户明确确认前不得调用本地文件 API。
+- 后端只校验目标并生成计划；实际文件操作始终由 Android 执行。
 - 调用现有 `FileRepository.moveToTrash`：先在 App 私有 `safe-trash` 创建副本，成功后再删除原文件。
 - 确认界面展示文件名、数量和当前回收站保留时长。
 - Android 不提供 Agent 永久删除入口。
@@ -407,7 +466,19 @@ val authRepository: AuthRepository = BackendPendingAuthRepository()
 - Base URL 通过 BuildConfig 或资源配置按构建变体注入，不允许散落硬编码。
 - 当前工程 `buildConfig=false`，如果采用 BuildConfig 注入，需要开启 `buildFeatures.buildConfig=true`。
 
-## 12. Android 验收用例
+## 12. 操作执行日志与恢复
+
+Room 版本 7 新增 `agent_plan_executions` 与 `agent_plan_execution_items`。用户确认后必须先写入本地日志，再提交确认和执行认领。阶段依次为 `DECISION_PENDING`、`CLAIM_PENDING`、`EXECUTING`、`INTERRUPTED`、`RESULT_PENDING`，最后进入 `COMPLETED` 或 `TERMINAL`。
+
+- 每个真实文件操作前将对应项标记为 `IN_PROGRESS`，完成后立即保存成功或稳定错误码。
+- 进程重新启动时，未完成的认领/执行记录转为 `INTERRUPTED`，界面展示“继续执行”，不得自动再次修改文件。
+- 人工继续时复用原 `clientExecutionId`，并先检查当前文件状态；已经完成或已达到目标状态的项不重复执行。
+- 所有项完成后先持久化完整 `PlanResult`，再上报后端。`RESULT_PENDING` 只由 WorkManager 重试上报，不重新执行文件操作。
+- MOVE 的 Tree URI 仅存本机执行日志，不进入后端请求。
+
+访客与账号都执行设备注册、基线与增量同步。本地所有者键使用 `ACCOUNT:<principalId>` 或 `GUEST:<principalId>`；设备 UUID 由 `installationId + ownerKey` 确定生成，主体切换后使用独立同步状态和 outbox。
+
+## 13. Android 验收用例
 
 - 固定账号登录、退出、Token 过期自动刷新。
 - 不登录进入，未配置 Key 时明确提示，配置后可以问答。

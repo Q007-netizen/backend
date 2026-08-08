@@ -27,10 +27,14 @@ spring:
       chat: none
     deepseek:
       # 服务端 Key 只能来自环境变量，不得提交到配置文件。
-      api-key: sk-4b7014cb531e43528e9f7e44c84d3f57
+      api-key: ${DEEPSEEK_API_KEY:}
       chat:
-        model: ${DEEPSEEK_MODEL:deepseek-v4-pro}
+        model: ${DEEPSEEK_MODEL:deepseek-v4-flash}
         max-tokens: 4096 #最大响应长度
+      http:
+        connect-timeout: 30s
+        read-timeout: 120s
+        response-timeout: 120s
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
@@ -63,6 +67,11 @@ filemate:
       route: classpath:txt/route-agent-system-message.txt
       chat: classpath:txt/chat-agent-system-message.txt
       find: classpath:txt/find-agent-system-message.txt
+      delete-file: classpath:txt/delete-file-agent-system-message.txt
+      rename: classpath:txt/rename-agent-system-message.txt
+      move: classpath:txt/move-agent-system-message.txt
+      favorite: classpath:txt/favorite-agent-system-message.txt
+      category: classpath:txt/category-agent-system-message.txt
   cors-origins: ${FILEMATE_CORS_ORIGINS:}
 
 management:

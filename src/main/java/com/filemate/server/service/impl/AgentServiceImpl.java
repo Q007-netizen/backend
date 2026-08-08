@@ -1,69 +1,130 @@
 package com.filemate.server.service.impl;
 
-import cn.hutool.core.util.IdUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import com.filemate.server.agent.Agent;
-import com.filemate.server.domain.dto.SendMessageDTO;
-import com.filemate.server.domain.vo.AgentResponseVO;
+import com.filemate.server.domain.dto.AgentChatRequestDTO;
+import com.filemate.server.domain.vo.AgentChatResponseVO;
 import com.filemate.server.enums.AgentTypeEnum;
-import com.filemate.server.service.*;
-import lombok.NoArgsConstructor;
+import com.filemate.server.enums.ApiErrorCode;
+import com.filemate.server.exception.BusinessException;
+import com.filemate.server.service.AgentChatReplayService;
+import com.filemate.server.service.AgentRouteResultParser;
+import com.filemate.server.service.IAgentChatService;
+import com.filemate.server.service.IConversationService;
+import com.filemate.server.service.IDeviceResolutionService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
-//@Service
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
 @RequiredArgsConstructor
-public class AgentServiceImpl implements IAgentMessageService{
+public class AgentServiceImpl implements IAgentChatService {
+    private static final Set<AgentTypeEnum> SELECTION_AWARE_AGENTS = EnumSet.of(
+            AgentTypeEnum.DELETE_FILE,
+            AgentTypeEnum.RENAME,
+            AgentTypeEnum.MOVE,
+            AgentTypeEnum.FAVORITE,
+            AgentTypeEnum.CATEGORY
+    );
+
+    private final AgentRouteResultParser routeResultParser;
+    private final IDeviceResolutionService deviceResolutionService;
+    private final IConversationService conversationService;
+    private final AgentChatReplayService agentChatReplayService;
+    private final ConcurrentHashMap<String, Object> chatLocks = new ConcurrentHashMap<>();
+
     @Override
-    public AgentResponseVO send(String conversationId, SendMessageDTO request, String deepSeekApiKey, Long principalId, String principalType) {
-        return null;
+    public AgentChatResponseVO chat(
+            AgentChatRequestDTO request,
+            String conversationId,
+            Long principalId,
+            String principalType,
+            String deepSeekApiKey
+    ) {
+        if (request.getClientMessageId() == null || request.getClientMessageId().isBlank()) {
+            return chatInternal(request, conversationId, principalId, principalType, deepSeekApiKey);
+        }
+        String lockKey = conversationId + ":" + request.getClientMessageId();
+        Object lock = chatLocks.computeIfAbsent(lockKey, ignored -> new Object());
+        try {
+            synchronized (lock) {
+                return chatInternal(request, conversationId, principalId, principalType, deepSeekApiKey);
+            }
+        } finally {
+            chatLocks.remove(lockKey, lock);
+        }
     }
 
-    @Override
-    public void stream(String conversationId, SendMessageDTO request, String deepSeekApiKey, Long principalId, String principalType, AgentStreamListener listener) {
+    private AgentChatResponseVO chatInternal(
+            AgentChatRequestDTO request,
+            String conversationId,
+            Long principalId,
+            String principalType,
+            String deepSeekApiKey
+    ) {
+        conversationService.get(conversationId, principalId, principalType);
 
-    }
+        // Idempotent retries are answered before route or intent model calls.
+        AgentChatResponseVO replay = agentChatReplayService.find(conversationId, request);
+        if (replay != null) {
+            return replay;
+        }
 
-    @Override
-    public String chat(String question,
-                       String conversationId,
-                       Long deviceId,
-                       String principalType,
-                       String deepSeekApiKey) {
-        Agent rountAgent = findAgentByType(AgentTypeEnum.ROUTE);
-        String response = rountAgent.process(conversationId, question, deepSeekApiKey, deviceId, principalType);
-        AgentTypeEnum agentType = AgentTypeEnum.agentNameOf(response);
+        // 获取设备ID
+        Long internalDeviceId = deviceResolutionService.resolveOwnedInternalId(
+                request.getDeviceId(), principalId, principalType);
+        if (internalDeviceId == null) {
+            throw new BusinessException(ApiErrorCode.DEVICE_NOT_FOUND);
+        }
+        if (request.getQuestion() != null && !request.getQuestion().isBlank()) {
+            conversationService.updateTitle(
+                    conversationId,
+                    truncateByCodePoint(request.getQuestion().trim(), 20),
+                    principalId,
+                    principalType
+            );
+        }
+
+        Agent routeAgent = findAgentByType(AgentTypeEnum.ROUTE);
+        if (routeAgent == null) {
+            throw new BusinessException(ApiErrorCode.AGENT_NOT_SUPPORTED, "路由智能体未启用");
+        }
+        AgentChatResponseVO routeResponse = routeAgent.process(
+                conversationId, request, internalDeviceId, deepSeekApiKey, principalId, principalType);
+        AgentTypeEnum agentType = routeResultParser.parse(routeResponse.getAnswer());
+        if (request.getSelectedFileUids() != null
+                && !request.getSelectedFileUids().isEmpty()
+                && !SELECTION_AWARE_AGENTS.contains(agentType)) {
+            throw new BusinessException(
+                    ApiErrorCode.VALIDATION_ERROR,
+                    "selectedFileUids 仅支持文件变更智能体"
+            );
+        }
         Agent agent = findAgentByType(agentType);
         if (agent == null) {
-            // 路由返回了未知意图或对应智能体尚未实现，兜底到聊天智能体
-            agent = findAgentByType(AgentTypeEnum.CHAT);
+            throw new BusinessException(
+                    ApiErrorCode.AGENT_NOT_SUPPORTED,
+                    "当前智能体尚未启用: " + agentType
+            );
         }
-        if (agent == null) {
-            throw new IllegalStateException("未找到任何可用智能体");
-        }
-        return agent.process(conversationId, question, deepSeekApiKey, deviceId, principalType);
-
+        return agent.process(
+                conversationId, request, internalDeviceId, deepSeekApiKey, principalId, principalType);
     }
 
-
-    private Agent findAgentByType(AgentTypeEnum agentTypeEnum) {
-        if (null == agentTypeEnum) {
-            return null;
+    private Agent findAgentByType(AgentTypeEnum agentType) {
+        if (agentType == null) return null;
+        for (Agent agent : SpringUtil.getBeansOfType(Agent.class).values()) {
+            if (agent.getAgentType() == agentType) return agent;
         }
-
-        // 查找Spring容器中所有的Agent实例
-        var agents = SpringUtil.getBeansOfType(Agent.class);
-
-        // 遍历所有的Agent实例，找到与给定类型匹配的实例
-        for (Agent agent : agents.values()) {
-            if (agent.getAgentType() == agentTypeEnum) {
-                // 返回匹配的实例
-                return agent;
-            }
-        }
-
-        // 如果未找到匹配的实例，则返回null
         return null;
+    }
+
+    private String truncateByCodePoint(String value, int maxLength) {
+        int count = value.codePointCount(0, value.length());
+        if (count <= maxLength) return value;
+        return value.substring(0, value.offsetByCodePoints(0, maxLength));
     }
 }

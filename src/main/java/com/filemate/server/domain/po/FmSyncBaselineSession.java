@@ -9,6 +9,9 @@ import lombok.Data;
 
 import java.time.Instant;
 
+/**
+ * 同步基线会话表
+ */
 @Data
 @TableName("fm_sync_baseline_session")
 public class FmSyncBaselineSession {
@@ -18,7 +21,13 @@ public class FmSyncBaselineSession {
     private String generationId;
     private Long expectedFileCount;
     private Long receivedFileCount;
+    private Long expectedCategoryCount;
+    private Long receivedCategoryCount;
+    private Long expectedRelationCount;
+    private Long receivedRelationCount;
     private String expectedDigest;
+    private String expectedCategoryDigest;
+    private String expectedRelationDigest;
     private String status;
     private Instant startedAt;
     private Instant completedAt;

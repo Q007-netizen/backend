@@ -42,6 +42,7 @@ public enum ApiErrorCode {
 
     // Agent
     AGENT_OUTPUT_INVALID(500, "Agent 返回的结果不符合规范"),
+    AGENT_NOT_SUPPORTED(422, "当前智能体能力尚未开放"),
     FILE_QUERY_PLAN_INVALID(400, "文件查询计划不合法"),
     FILE_QUERY_PLAN_UNSUPPORTED(422, "文件查询计划包含不支持的条件"),
     FILE_QUERY_PLAN_EXPIRED(410, "文件查询计划已过期"),

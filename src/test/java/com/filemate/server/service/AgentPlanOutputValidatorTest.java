@@ -8,6 +8,7 @@ import com.filemate.server.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -58,6 +59,47 @@ class AgentPlanOutputValidatorTest {
                 List.of(candidate(101L)),
                 "ANSWER_ONLY"
         ));
+    }
+
+    @Test
+    void categoryCreationAllowsNoFilesAndForcesConfirmation() {
+        AgentModelOutputDTO.Plan plan = plan(
+                AgentAction.CREATE_VIRTUAL_CATEGORY,
+                List.of()
+        );
+        plan.setParameters(Map.of("categoryName", " 简历 "));
+        plan.setRequiresConfirmation(false);
+
+        AgentPlanOutputValidator.ValidatedAgentPlan result = validator.validate(
+                plan,
+                List.of(),
+                "ANSWER_AND_PLAN"
+        );
+
+        assertEquals(List.of(), result.affectedFileIds());
+        assertEquals("简历", result.parameters().get("categoryName"));
+        assertTrue(result.requiresConfirmation());
+    }
+
+    @Test
+    void renameRejectsSpecialNamesAndMoveNeverAcceptsPaths() {
+        AgentModelOutputDTO.Plan rename = plan(AgentAction.RENAME, List.of(101L));
+        rename.setParameters(Map.of("newName", ".."));
+        assertInvalid(rename, List.of(candidate(101L)));
+
+        AgentModelOutputDTO.Plan move = plan(AgentAction.MOVE, List.of(101L));
+        move.setParameters(Map.of("targetPath", "/secret"));
+        assertInvalid(move, List.of(candidate(101L)));
+    }
+
+    @Test
+    void favoriteRequiresExplicitBooleanTargetState() {
+        AgentModelOutputDTO.Plan favorite = plan(
+                AgentAction.TOGGLE_FAVORITE,
+                List.of(101L)
+        );
+        favorite.setParameters(Map.of());
+        assertInvalid(favorite, List.of(candidate(101L)));
     }
 
     private void assertInvalid(

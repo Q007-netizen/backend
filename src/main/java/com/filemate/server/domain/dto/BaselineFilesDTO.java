@@ -27,7 +27,7 @@ public class BaselineFilesDTO {
     private String batchId;
 
     @NotEmpty
-    @Size(max = 100)
+    @Size(max = 500)
     private List<@Valid FileItem> files;
 
     @Data
@@ -36,6 +36,7 @@ public class BaselineFilesDTO {
         @Pattern(regexp = "^[0-9a-fA-F-]{36}$")
         private String fileUid;
 
+        @NotNull
         private Long localFileId;
 
         @NotBlank
@@ -52,11 +53,15 @@ public class BaselineFilesDTO {
         @Pattern(regexp = "^(DOCUMENT|PDF|WORD|EXCEL|PPT|TEXT|IMAGE|VIDEO|AUDIO|ARCHIVE|APK|CODE|OTHER)$")
         private String category;
 
+        @NotNull
         @Min(0)
-        private long sizeBytes;
+        private Long sizeBytes;
 
-        private long modifiedAtMillis;
-        private long discoveredAtMillis;
+        @NotNull
+        private Long modifiedAtMillis;
+
+        @NotNull
+        private Long discoveredAtMillis;
 
         @NotBlank
         @Pattern(regexp = "^(QQ|DOWNLOADS|DOCUMENTS|MEDIA_STORE|SAF|SHIZUKU|OTHER)$")
@@ -75,8 +80,9 @@ public class BaselineFilesDTO {
         @Pattern(regexp = "^[0-9a-f]{64}$")
         private String metadataHash;
 
+        @NotNull
         @Min(1)
         @Max(Long.MAX_VALUE)
-        private long clientVersion;
+        private Long clientVersion;
     }
 }

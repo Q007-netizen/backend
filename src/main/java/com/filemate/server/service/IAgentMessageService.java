@@ -1,8 +1,11 @@
 package com.filemate.server.service;
 
+import com.filemate.server.domain.dto.AgentChatRequestDTO;
 import com.filemate.server.domain.dto.SendMessageDTO;
 import com.filemate.server.domain.vo.AgentResponseVO;
+import org.springframework.stereotype.Service;
 
+@Service
 public interface IAgentMessageService {
 
     AgentResponseVO send(
@@ -26,12 +29,4 @@ public interface IAgentMessageService {
             AgentStreamListener listener
     );
 
-    /**
-     * 聊天（测试）。
-     */
-    String chat(String question,
-                String conversationId,
-                Long deviceId,// 设备ID
-                String principalType,
-                String deepSeekApiKey);
 }

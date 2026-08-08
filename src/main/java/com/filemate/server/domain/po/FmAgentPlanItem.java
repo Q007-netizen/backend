@@ -19,6 +19,8 @@ public class FmAgentPlanItem {
     private Long planId;
     private Integer itemIndex;
     private Long localFileId;
+    private Long deviceId;
+    private String fileUid;
     private String displayNameSnapshot;
     private String parametersJson;
     private String executionStatus;

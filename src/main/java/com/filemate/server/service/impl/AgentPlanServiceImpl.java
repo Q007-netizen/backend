@@ -12,6 +12,7 @@ import com.filemate.server.domain.po.FmAgentPlanItem;
 import com.filemate.server.domain.po.FmConversation;
 import com.filemate.server.domain.vo.PlanExecutionStartVO;
 import com.filemate.server.enums.ApiErrorCode;
+import com.filemate.server.enums.AgentAction;
 import com.filemate.server.exception.BusinessException;
 import com.filemate.server.mapper.FmAgentPlanItemMapper;
 import com.filemate.server.mapper.FmAgentPlanMapper;
@@ -149,6 +150,14 @@ public class AgentPlanServiceImpl implements IAgentPlanService {
                 new LambdaQueryWrapper<FmAgentPlanItem>()
                         .eq(FmAgentPlanItem::getPlanId, plan.getId())
         );
+        if (AgentAction.CREATE_VIRTUAL_CATEGORY.name().equals(plan.getActionType())) {
+            validateCategoryCreationResult(request, storedItems);
+            plan.setStatus(request.getStatus());
+            plan.setExecutedAt(request.getCompletedAt());
+            plan.setResultSummary(serializeResult(request));
+            planMapper.updateById(plan);
+            return;
+        }
         Map<Long, FmAgentPlanItem> itemsByFileId = new HashMap<>();
         for (FmAgentPlanItem item : storedItems) {
             itemsByFileId.put(item.getLocalFileId(), item);
@@ -196,6 +205,33 @@ public class AgentPlanServiceImpl implements IAgentPlanService {
         plan.setExecutedAt(completedAt);
         plan.setResultSummary(serializeResult(request));
         planMapper.updateById(plan);
+    }
+
+    private void validateCategoryCreationResult(
+            PlanResultDTO request,
+            List<FmAgentPlanItem> storedItems
+    ) {
+        if (!storedItems.isEmpty() || !request.getItems().isEmpty()) {
+            throw new BusinessException(
+                    ApiErrorCode.VALIDATION_ERROR,
+                    "Category creation result cannot contain file items"
+            );
+        }
+        if (!"SUCCEEDED".equals(request.getStatus())
+                && !"FAILED".equals(request.getStatus())) {
+            throw new BusinessException(
+                    ApiErrorCode.VALIDATION_ERROR,
+                    "Category creation only accepts SUCCEEDED or FAILED"
+            );
+        }
+        if ("FAILED".equals(request.getStatus())
+                && (request.getErrorCode() == null
+                || request.getErrorCode().isBlank())) {
+            throw new BusinessException(
+                    ApiErrorCode.VALIDATION_ERROR,
+                    "Category creation failure requires a plan-level errorCode"
+            );
+        }
     }
 
     private PlanExecutionStartVO resolveExistingExecutionClaim(

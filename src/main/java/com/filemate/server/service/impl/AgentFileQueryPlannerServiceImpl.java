@@ -62,7 +62,7 @@ public class AgentFileQueryPlannerServiceImpl implements IAgentFileQueryPlannerS
             Long principalId,
             String principalType
     ) {
-        validator.validateRequest(request);
+        validator.validateRequest(request);//验证请求
         return cache.getOrCreate(
                 principalId,
                 principalType,

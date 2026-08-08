@@ -1,22 +1,17 @@
 package com.filemate.server.service.impl;
 
-import com.filemate.server.domain.po.FmConversation;
-import com.filemate.server.domain.po.FmMessage;
-import com.filemate.server.domain.po.FmAttachment;
-import com.filemate.server.domain.po.FmAgentPlan;
-import com.filemate.server.domain.po.FmAgentPlanItem;
+import com.filemate.server.domain.po.*;
+import com.filemate.server.domain.vo.AgentFileVO;
 import com.filemate.server.domain.vo.AgentPlanVO;
 import com.filemate.server.domain.vo.MessageVO;
 import com.filemate.server.domain.query.CursorPage;
 import com.filemate.server.enums.ApiErrorCode;
 import com.filemate.server.exception.BusinessException;
-import com.filemate.server.mapper.FmConversationMapper;
-import com.filemate.server.mapper.FmMessageMapper;
-import com.filemate.server.mapper.FmAttachmentMapper;
-import com.filemate.server.mapper.FmAgentPlanMapper;
-import com.filemate.server.mapper.FmAgentPlanItemMapper;
+import com.filemate.server.mapper.*;
+import com.filemate.server.service.IDeviceResolutionService;
 import com.filemate.server.service.IMessageService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import lombok.RequiredArgsConstructor;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -28,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 @Service
+@RequiredArgsConstructor
 public class MessageServiceImpl implements IMessageService {
 
     private final FmConversationMapper conversationMapper;
@@ -36,21 +32,33 @@ public class MessageServiceImpl implements IMessageService {
     private final FmAgentPlanMapper planMapper;
     private final FmAgentPlanItemMapper planItemMapper;
     private final ObjectMapper objectMapper;
+    private final FmMessageFileRefMapper messageFileRefMapper;
+    private final FmCloudFileIndexMapper cloudFileIndexMapper;
+    private final IDeviceResolutionService deviceResolutionService;
 
-    public MessageServiceImpl(FmConversationMapper conversationMapper,
-                              FmMessageMapper messageMapper,
-                              FmAttachmentMapper attachmentMapper,
-                              FmAgentPlanMapper planMapper,
-                              FmAgentPlanItemMapper planItemMapper,
-                              ObjectMapper objectMapper) {
-        this.conversationMapper = conversationMapper;
-        this.messageMapper = messageMapper;
-        this.attachmentMapper = attachmentMapper;
-        this.planMapper = planMapper;
-        this.planItemMapper = planItemMapper;
-        this.objectMapper = objectMapper;
-    }
+//    public MessageServiceImpl(FmConversationMapper conversationMapper,
+//                              FmMessageMapper messageMapper,
+//                              FmAttachmentMapper attachmentMapper,
+//                              FmAgentPlanMapper planMapper,
+//                              FmAgentPlanItemMapper planItemMapper,
+//                              ObjectMapper objectMapper) {
+//        this.conversationMapper = conversationMapper;
+//        this.messageMapper = messageMapper;
+//        this.attachmentMapper = attachmentMapper;
+//        this.planMapper = planMapper;
+//        this.planItemMapper = planItemMapper;
+//        this.objectMapper = objectMapper;
+//    }
 
+    /**
+     * 获取对话消息列表，支持分页和游标。
+     * @param conversationId
+     * @param cursor
+     * @param limit
+     * @param principalId
+     * @param principalType
+     * @return
+     */
     @Override
     public CursorPage<MessageVO> list(String conversationId, String cursor, int limit,
                                        Long principalId, String principalType) {
@@ -88,7 +96,7 @@ public class MessageServiceImpl implements IMessageService {
             rows = rows.subList(0, limit);
         }
 
-        List<MessageVO> vos = rows.stream().map(this::toVO).toList();
+        List<MessageVO> vos = rows.stream().map(this::messageToVO).toList();
         String nextCursor = hasMore ? encodeCursor(rows.get(rows.size() - 1).getId()) : null;
 
         return new CursorPage<>(vos, nextCursor, hasMore);
@@ -96,7 +104,8 @@ public class MessageServiceImpl implements IMessageService {
 
     // ===== 内部方法 =====
 
-    private MessageVO toVO(FmMessage msg) {
+    // 将数据库消息对象转换为前端VO对象
+    private MessageVO messageToVO(FmMessage msg) {
         List<FmAttachment> attachments = attachmentMapper.selectList(
                 new LambdaQueryWrapper<FmAttachment>()
                         .eq(FmAttachment::getMessageId, msg.getId())
@@ -114,6 +123,30 @@ public class MessageServiceImpl implements IMessageService {
                         .build())
                 .toList();
         AgentPlanVO plan = findPlan(msg.getId());
+        List<FmMessageFileRef> refs = messageFileRefMapper.selectList(
+                new LambdaQueryWrapper<FmMessageFileRef>()
+                        .eq(FmMessageFileRef::getMessageId, msg.getId())
+                        .orderByAsc(FmMessageFileRef::getItemIndex)
+        );
+        List<AgentFileVO> files = refs.stream()
+                .map(ref -> {
+                    FmCloudFileIndex file = resolveFile(ref);
+                    boolean fileAvailable = isAvailable(file);
+                    return AgentFileVO.builder()
+                            .fileUid(ref.getFileUidSnapshot())
+                            .deviceId(deviceResolutionService.resolvePublicId(ref.getDeviceId()))
+                            .localFileId(fileAvailable ? file.getLocalFileId() : null)
+                            .displayName(fileAvailable
+                                    ? file.getDisplayName()
+                                    : ref.getFileNameSnapshot())
+                            .extension(fileAvailable ? file.getExtension() : null)
+                            .category(fileAvailable ? file.getCategory() : null)
+                            .sizeBytes(fileAvailable ? file.getSizeBytes() : null)
+                            .modifiedAtMillis(fileAvailable ? file.getModifiedAtMillis() : null)
+                            .parentDisplayName(fileAvailable ? file.getParentDisplayName() : null)
+                            .build();
+                })
+                .toList();
         return MessageVO.builder()
                 .id(msg.getPublicId())
                 .role(msg.getRole())
@@ -122,6 +155,7 @@ public class MessageServiceImpl implements IMessageService {
                 .status(msg.getStatus())
                 .attachments(attachmentRefs)
                 .plan(plan)
+                .files(files)
                 .createdAt(msg.getCreatedAt() != null ? msg.getCreatedAt().toString() : null)
                 .build();
     }
@@ -169,5 +203,44 @@ public class MessageServiceImpl implements IMessageService {
     private String encodeCursor(long id) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(String.valueOf(id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 判断文件索引可用性
+     */
+    private FmCloudFileIndex resolveFile(FmMessageFileRef ref) {
+        FmCloudFileIndex file = null;
+
+        // 第一次：根据历史保存的索引 ID 查询
+        if (ref.getFileIndexId() != null) {
+            file = cloudFileIndexMapper.selectById(ref.getFileIndexId());
+        }
+
+        // 旧索引不存在、已删除或不可用时，按稳定身份重新查询
+        if (!isAvailable(file)
+                && ref.getDeviceId() != null
+                && ref.getFileUidSnapshot() != null) {
+
+            file = cloudFileIndexMapper.selectOne(
+                    new LambdaQueryWrapper<FmCloudFileIndex>()
+                            .eq(FmCloudFileIndex::getDeviceId, ref.getDeviceId())
+                            .eq(FmCloudFileIndex::getFileUid, ref.getFileUidSnapshot())
+                            .eq(FmCloudFileIndex::getIsPresent, true)
+                            .isNull(FmCloudFileIndex::getDeletedAt)
+                            .orderByDesc(FmCloudFileIndex::getId)
+                            .last("LIMIT 1")
+            );
+        }
+
+        return isAvailable(file) ? file : null;
+    }
+
+    /**
+     * 判断文件索引是否可用
+     */
+    private boolean isAvailable(FmCloudFileIndex file) {
+        return file != null
+                && file.getDeletedAt() == null
+                && Boolean.TRUE.equals(file.getIsPresent());
     }
 }

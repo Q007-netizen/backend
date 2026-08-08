@@ -73,17 +73,21 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
             Long principalId,
             String principalType
     ) {
-        requireAccount(principalType);
+        requireSupportedPrincipal(principalType);
         requireUuid(request.getDeviceId(), "deviceId");
         requireUuid(request.getGenerationId(), "generationId");
 
-        FmClientDevice device = deviceMapper.selectOne(
-                new LambdaQueryWrapper<FmClientDevice>()
-                        .eq(FmClientDevice::getPublicId, request.getDeviceId())
-                        .eq(FmClientDevice::getUserId, principalId)
-                        .isNull(FmClientDevice::getGuestId)
-                        .last("FOR UPDATE")
-        );
+        LambdaQueryWrapper<FmClientDevice> deviceQuery = new LambdaQueryWrapper<FmClientDevice>()
+                .eq(FmClientDevice::getPublicId, request.getDeviceId());
+        if ("ACCOUNT".equals(principalType)) {
+            deviceQuery.eq(FmClientDevice::getUserId, principalId)
+                    .isNull(FmClientDevice::getGuestId);
+        } else {
+            deviceQuery.eq(FmClientDevice::getGuestId, principalId)
+                    .isNull(FmClientDevice::getUserId);
+        }
+        deviceQuery.last("FOR UPDATE");
+        FmClientDevice device = deviceMapper.selectOne(deviceQuery);
         if (device == null) {
             throw new BusinessException(ApiErrorCode.DEVICE_NOT_FOUND);
         }
@@ -666,8 +670,8 @@ public class CloudIncrementalSyncServiceImpl implements ICloudIncrementalSyncSer
         }
     }
 
-    private void requireAccount(String principalType) {
-        if (!"ACCOUNT".equals(principalType)) {
+    private void requireSupportedPrincipal(String principalType) {
+        if (!"ACCOUNT".equals(principalType) && !"GUEST".equals(principalType)) {
             throw new BusinessException(ApiErrorCode.CLOUD_SYNC_ACCOUNT_REQUIRED);
         }
     }

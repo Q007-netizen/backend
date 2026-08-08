@@ -41,4 +41,6 @@ public interface IConversationService {
     /** 根据会话id查询agentidentity */
     int getAgentIdentity(String conversationId);
 
+    /** 修改会话标题 */
+    void updateTitle(String conversationId, String title, Long principalId, String principalType);
 }

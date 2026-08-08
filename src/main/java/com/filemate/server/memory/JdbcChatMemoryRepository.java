@@ -13,9 +13,11 @@ import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,8 +34,8 @@ public class JdbcChatMemoryRepository implements ChatMemoryRepository {
     @Override
     public List<String> findConversationIds() {
         var queryWrapper = new QueryWrapper<FmConversation>();
-        queryWrapper.select("DISTINCT publicId");
-        return this.conversationService.list(queryWrapper);
+        queryWrapper.select("DISTINCT public_id");
+        return conversationService.list(queryWrapper);
     }
 
     @Override
@@ -47,46 +49,43 @@ public class JdbcChatMemoryRepository implements ChatMemoryRepository {
                 new LambdaQueryWrapper<FmMessage>()
                         .eq(FmMessage::getConversationId, internalId)
                         .isNull(FmMessage::getDeletedAt)
-                        .orderByAsc(FmMessage::getId)
+                        .orderByDesc(FmMessage::getId)
                         .last("LIMIT " + MAX_HISTORY_MESSAGES)
         );
+        Collections.reverse(rows);
 
         List<Message> messages = new ArrayList<>();
         for (FmMessage row : rows) {
             if (row.getRole() == null || row.getContent() == null) {
                 continue;
             }
-            Message msg = toSpringAiMessage(row);
-            if (msg != null) {
-                messages.add(msg);
+            Message message = toSpringAiMessage(row);
+            if (message != null) {
+                messages.add(message);
             }
         }
         return messages;
     }
 
+    /**
+     * MessageWindowChatMemory passes the current window, not only the new turn.
+     * Replace the persisted window atomically so replaying an old window cannot
+     * create duplicate rows, while identical content from a different turn is
+     * still preserved.
+     */
     @Override
+    @Transactional
     public void saveAll(String conversationPublicId, List<Message> messages) {
         Long internalId = resolveInternalId(conversationPublicId);
         if (internalId == null || messages == null || messages.isEmpty()) {
             return;
         }
 
+        List<FmMessage> entities = new ArrayList<>();
         for (Message message : messages) {
             String role = toRoleString(message);
             String content = message.getText();
             if (role == null || content == null || content.isEmpty()) {
-                continue;
-            }
-
-            // 查重：同一会话中相同角色+内容的消息不重复插入
-            Long count = messageMapper.selectCount(
-                    new LambdaQueryWrapper<FmMessage>()
-                            .eq(FmMessage::getConversationId, internalId)
-                            .eq(FmMessage::getRole, role)
-                            .eq(FmMessage::getContent, content)
-                            .isNull(FmMessage::getDeletedAt)
-            );
-            if (count != null && count > 0) {
                 continue;
             }
 
@@ -95,13 +94,33 @@ public class JdbcChatMemoryRepository implements ChatMemoryRepository {
             entity.setConversationId(internalId);
             entity.setRole(role);
             entity.setContent(content);
-            entity.setContentType("txt/plain");
+            entity.setContentType("TEXT");
             entity.setStatus("COMPLETED");
+            entities.add(entity);
+        }
+        if (entities.isEmpty()) {
+            return;
+        }
+
+        deleteByConversationId(conversationPublicId);
+        for (FmMessage entity : entities) {
             messageMapper.insert(entity);
+        }
+
+        FmConversation conversation = conversationMapper.selectById(internalId);
+        if (conversation != null) {
+            Instant now = Instant.now();
+            String latestContent = entities.get(entities.size() - 1).getContent();
+            conversation.setMessageCount(entities.size());
+            conversation.setLastMessageAt(now);
+            conversation.setSummaryText(limit(latestContent, 1000));
+            conversation.setUpdatedAt(now);
+            conversationMapper.updateById(conversation);
         }
     }
 
     @Override
+    @Transactional
     public void deleteByConversationId(String conversationPublicId) {
         Long internalId = resolveInternalId(conversationPublicId);
         if (internalId == null) {
@@ -118,51 +137,56 @@ public class JdbcChatMemoryRepository implements ChatMemoryRepository {
             row.setDeletedAt(now);
             messageMapper.updateById(row);
         }
+
+        FmConversation conversation = conversationMapper.selectById(internalId);
+        if (conversation != null) {
+            conversation.setMessageCount(0);
+            conversation.setLastMessageAt(null);
+            conversation.setSummaryText(null);
+            conversation.setUpdatedAt(now);
+            conversationMapper.updateById(conversation);
+        }
     }
 
-    // ===== 内部方法 =====
-
-    /**
-     * 通过 publicId 反查 FmConversation 的内部自增 ID。
-     */
     private Long resolveInternalId(String publicId) {
         if (publicId == null || publicId.isBlank()) {
             return null;
         }
-        FmConversation conv = conversationMapper.selectOne(
+        FmConversation conversation = conversationMapper.selectOne(
                 new LambdaQueryWrapper<FmConversation>()
                         .eq(FmConversation::getPublicId, publicId)
         );
-        return conv != null ? conv.getId() : null;
+        return conversation == null ? null : conversation.getId();
     }
 
-    /**
-     * Spring AI Message → role 字符串。
-     */
     private String toRoleString(Message message) {
         if (message instanceof UserMessage) {
-            return "user";
+            return "USER";
         }
         if (message instanceof AssistantMessage) {
-            return "assistant";
+            return "ASSISTANT";
         }
         return switch (message.getMessageType()) {
-            case USER -> "user";
-            case ASSISTANT -> "assistant";
-            case SYSTEM -> "system";
-            case TOOL -> "tool";
+            case USER -> "USER";
+            case ASSISTANT -> "ASSISTANT";
+            case SYSTEM -> "SYSTEM";
+            case TOOL -> "TOOL";
         };
     }
 
-    /**
-     * FmMessage → Spring AI Message。只转换 user/assistant 两种角色。
-     */
     private Message toSpringAiMessage(FmMessage row) {
-        String content = row.getContent() != null ? row.getContent() : "";
-        return switch (row.getRole()) {
-            case "user" -> new UserMessage(content);
-            case "assistant" -> new AssistantMessage(content);
+        String content = row.getContent() == null ? "" : row.getContent();
+        return switch (row.getRole().toUpperCase()) {
+            case "USER" -> new UserMessage(content);
+            case "ASSISTANT" -> new AssistantMessage(content);
             default -> null;
         };
+    }
+
+    private String limit(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 }

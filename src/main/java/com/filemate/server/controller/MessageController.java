@@ -1,12 +1,15 @@
 package com.filemate.server.controller;
 
+import com.filemate.server.domain.dto.AgentChatRequestDTO;
 import com.filemate.server.domain.dto.SendMessageDTO;
 import com.filemate.server.domain.query.CursorPage;
+import com.filemate.server.domain.vo.AgentChatResponseVO;
 import com.filemate.server.domain.vo.AgentResponseVO;
 import com.filemate.server.domain.vo.ApiEnvelope;
 import com.filemate.server.domain.vo.MessageVO;
 import com.filemate.server.enums.ApiErrorCode;
 import com.filemate.server.exception.BusinessException;
+import com.filemate.server.service.IAgentChatService;
 import com.filemate.server.service.IAgentMessageService;
 import com.filemate.server.service.IMessageService;
 import com.filemate.server.utils.RequestContext;
@@ -33,6 +36,7 @@ public class MessageController {
     private final IAgentMessageService agentMessageService;
     private final Executor agentTaskExecutor;
     private final ScheduledExecutorService agentHeartbeatScheduler;
+    private final IAgentChatService agentChatService;
 //构造器注入
 //    public MessageController(
 //            IMessageService messageService,
@@ -132,12 +136,19 @@ public class MessageController {
      * 聊天(测试)
      */
     @PostMapping("/chat")
-    public String chat(String question,
-                       @PathVariable String conversationId,
-                       Authentication auth,
-                       @RequestHeader(value = "X-DeepSeek-Api-Key", required = false) String deepSeekApiKey,
-                       Long deviceId) {
-        return agentMessageService.chat(question, conversationId, deviceId, getPrincipalType(auth),deepSeekApiKey);
+    public ApiEnvelope<AgentChatResponseVO> chat(
+            @Valid @RequestBody AgentChatRequestDTO request,
+            @PathVariable String conversationId, // 对话 UUID
+            Authentication auth,
+            @RequestHeader(value = "X-DeepSeek-Api-Key", required = false) String deepSeekApiKey) {
+        AgentChatResponseVO result = agentChatService.chat(
+                request,
+                conversationId,
+                getPrincipalId(auth),
+                getPrincipalType(auth),
+                deepSeekApiKey
+        );
+        return ApiEnvelope.success(result, RequestContext.getRequestId());
     }
     // ===== 内部方法 =====
 

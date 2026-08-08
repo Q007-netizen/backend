@@ -1,5 +1,7 @@
 package com.filemate.server.agent;
 
+import com.filemate.server.domain.dto.AgentChatRequestDTO;
+import com.filemate.server.domain.vo.AgentChatResponseVO;
 import com.filemate.server.enums.AgentTypeEnum;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 
@@ -26,15 +28,16 @@ public interface Agent {
      * @param conversationId
      * @param request
      * @param deepSeekApiKey
-     * @param userId
+     * @param principalId
      * @param principalType
      * @return
      */
-    String process(String conversationId,
-                   String request,
-                   String deepSeekApiKey,
-                   Long userId, // 用户ID
-                   String principalType);
+    AgentChatResponseVO process(String conversationId,
+                                AgentChatRequestDTO request,
+                                Long internalDeviceId,
+                                String deepSeekApiKey,
+                                Long principalId, // 用户ID
+                                String principalType);
 
     /**
      * 获取智能体类型标识
