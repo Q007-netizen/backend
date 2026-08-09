@@ -19,7 +19,7 @@ FileMate 是一个 Android 文件管理助手的后端服务。核心职责：�
 | 设计文档 | `docs/design.md` | 系统架构、模块划分、数据流、依赖方向 |
 | 执行步骤 | `docs/execution-steps.md` | 阶段划分、每日任务拆解、检查点清单 |
 | 架构与计划 | `01-architecture-and-plan.md` | 原始架构设计文档（与 docs/design.md 互补） |
-| 接口规范 | `02-api-specification.md` | REST/SSE 接口详细定义 |
+| 接口规范 | `02-api-specification.md` | REST/JSON 接口详细定义 |
 | 部署文档 | `04-deployment-and-acceptance.md` | 部署配置、环境变量、Nginx、验收清单 |
 | OpenAPI 契约 | `openapi.yaml` | API 3.1 规范，接口实现的唯一契约来源 |
 | 数据库脚本 | `sql/V1__filemate_backend.sql` | Flyway 建表脚本（最终版本） |
@@ -65,6 +65,10 @@ com.filemate.server
 ├── controller/      # REST 控制器（仅处理请求/响应，不调 Mapper）
 ├── service/         # 业务逻辑接口
 │   └── impl/        # Service 实现类
+├── support/         # 按业务域归类的内部协作组件（不作为 Controller 接口层）
+│   ├── agent/       # Agent 编排、解析、校验与上下文组件
+│   ├── attachment/  # 附件解析、清理、调度与领域事件
+│   └── document/    # Office 文档解析组件
 ├── mapper/          # MyBatis-Plus Mapper 接口
 ├── domain/          # 领域模型
 │   ├── po/          # 持久化对象（MyBatis-Plus 实体，对应 fm_* 表）
@@ -75,7 +79,8 @@ com.filemate.server
 ├── exception/       # 业务异常
 ├── handler/         # 全局异常处理
 ├── utils/           # 工具类（KeyGenerator、RequestContext）
-└── infrastructure/  # 外部适配器（存储适配器、DeepSeek 适配器，后续扩展）
+└── infrastructure/  # 外部适配器
+    └── ai/          # DeepSeek 等 AI 客户端工厂
 ```
 
 ### 文档变更

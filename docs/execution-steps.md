@@ -192,43 +192,44 @@ flowchart LR
 
 ## 阶段 3：DeepSeek + Agent
 
-**目标**：SSE 流式问答、附件问答、Agent 结构化计划、确认与执行回执闭环。
+**目标**：统一 JSON 聊天、附件问答、云端索引查询、Agent 结构化计划、确认与执行回执闭环。
 
 ### Day 8（1 天）
 
 - [x] 8.1 配置 Spring AI DeepSeek Starter（ChatClient Bean）
 - [x] 8.2 实现 API Key 动态选择策略（ACCOUNT → 服务器 Key，GUEST → 请求头 Key）
 - [x] 8.3 实现多轮对话上下文构建器
-- [x] 8.4 实现非流式消息发送接口（POST /messages）
+- [x] 8.4 实现统一消息发送接口（POST /messages/chat）
 
 ### Day 9（1 天）
 
-- [x] 9.1 实现 SSE 流式接口（POST /messages/stream、SseEmitter）
-- [x] 9.2 实现 SSE 事件序列：message.created → content.delta → plan.created → usage → done
-- [x] 9.3 实现心跳（每 15 秒 `: ping`）
-- [x] 9.4 实现断线处理：保存已生成内容、标记 CANCELLED 或继续完成
-- [x] 9.5 实现 `clientMessageId` 幂等重试
+- [x] 9.1 统一聊天入口为 `POST /messages/chat`，返回完整 JSON
+- [x] 9.2 实现 `ANSWER`、`FILE_LIST`、`CONFIRMATION_REQUIRED` 和
+  `LOCAL_ACTIVITY_QUERY_PLAN` 响应类型
+- [x] 9.3 实现路由 Agent、文件 Agent 和 Activity Agent 编排
+- [x] 9.4 文件查询改为按主体和 `deviceId` 读取服务端云端索引
+- [x] 9.5 实现 `clientMessageId` 请求指纹和幂等重试
 
 ### Day 10（1 天）
 
-- [x] 10.1 创建 AgentPromptBuilder（附件文本 + 候选文件 + 工具 Schema）
+- [x] 10.1 实现各 Agent 的 Prompt 构建（附件文本 + 服务端可信候选 + 工具 Schema）
 - [x] 10.2 实现结构化计划输出解析（Jackson 反序列化 + 枚举白名单 + 参数校验）
 - [x] 10.3 实现计划状态机（PROPOSED → CONFIRMED → EXECUTING → SUCCEEDED/FAILED 等）
   - Android 使用 `clientExecutionId` 在修改真实文件前认领执行权；同一 ID 可幂等重试，
     不同 ID 不能重复执行已经进入 `EXECUTING` 的计划。
 - [x] 10.4 实现计划过期（15 分钟）
-- [ ] 10.5 扩展消息契约：`contextFileIds`、`virtualCategories`
-- [x] 10.6 校验跨轮文件 ID 必须属于本轮候选文件
+- [x] 10.5 扩展消息契约：`deviceId`、`selectedFileUids`、`virtualCategories`
+- [x] 10.6 校验用户选择的 `fileUid` 和模型计划只引用服务端可信候选
 - [x] 10.7 校验虚拟分类 ID/名称，并支持 `createIfMissing` 计划参数
 - [x] 10.8 为 `TOGGLE_FAVORITE`、`RENAME`、`MOVE_TO_TRASH`、`MOVE` 实现独立参数校验器
 - [x] 10.9 禁止模型在 `MOVE` 计划中返回真实 URI，目标目录固定使用 `USER_PICKER`
 - [x] 10.10 对全部变更动作强制 `requiresConfirmation=true`
-- [x] 10.11 新增第一阶段 `POST /agent/file-query-plans` 查询计划接口
-- [x] 10.12 实现查询计划枚举、范围与 SQL/URI/路径安全校验
-- [x] 10.13 实现查询计划 5 分钟主体隔离缓存和 `clientRequestId` 幂等
-- [x] 10.14 第二阶段支持 `queryPlanId`，候选文件限制为 30 个并注入统一 Prompt
-- [x] 10.15 同步两阶段 Agent OpenAPI、接口、Android 对接和设计文档
-- [x] 10.16 提取第一阶段严格输出解析器并验证未知枚举、危险路径和消息表边界
+- [x] 10.11 删除独立文件查询计划入口，文件 Agent 直接查询云端索引
+- [x] 10.12 实现文件查询意图的枚举、范围与 SQL/URI/路径安全校验
+- [x] 10.13 Activity 查询计划使用 5 分钟主体隔离缓存和 `clientRequestId` 幂等
+- [x] 10.14 Activity 第二阶段通过同一 `/messages/chat` 提交计划 ID 和最多 30 条活动候选
+- [x] 10.15 同步统一 Agent OpenAPI、接口、Android 对接和设计文档
+- [x] 10.16 提取 Activity 计划严格输出解析器并验证未知枚举和危险字段
 
 ### Day 11（1 天）
 
@@ -248,8 +249,8 @@ flowchart LR
   - 批量执行完成后按文件展示可读失败原因，不向会话和后端透传底层异常类名或本机路径。
 
 **检查点**：
-- [ ] 纯文本 SSE 流式返回正常
-- [ ] 带附件 SSE 流式返回正常（附件正文被正确注入上下文）
+- [x] 纯文本 `/messages/chat` JSON 返回正常
+- [x] 带附件 `/messages/chat` 返回正常（附件正文被正确注入上下文）
 - [x] Agent 生成文件操作计划，结构符合 AgentPlan schema
 - [x] 计划过期后提交决定返回 PLAN_EXPIRED
 - [x] 计划状态机不允许非法的状态跳转
@@ -287,8 +288,8 @@ flowchart LR
 - [x] 13.4 测试：消息 clientMessageId 幂等
 - [ ] 13.5 测试：删除对话后附件清理状态
 - [ ] 13.6 测试：计划状态机不允许跳转或重复执行
-- [ ] 13.7 端到端测试：登录 → 创建对话 → 上传附件 → 发送消息 → SSE 流式 → 查看历史
-- [ ] 13.8 测试：`contextFileIds` 不是候选文件子集时拒绝请求
+- [ ] 13.7 端到端测试：登录 → 同步索引 → 创建对话 → 上传附件 → `/messages/chat` → 查看历史
+- [ ] 13.8 测试：`selectedFileUids` 不属于当前主体和设备时拒绝请求
 - [ ] 13.9 测试：虚拟分类 ID 被伪造、名称冲突、计划过期时不写入
 - [ ] 13.10 Android 测试：创建或复用分类与批量成员更新保持原子性和幂等性
 - [ ] 13.11 测试：收藏/取消收藏的目标状态和重试幂等
@@ -314,7 +315,7 @@ flowchart LR
 - [x] 5.3 实现设备注册和设备同步状态接口
 - [x] 5.4 实现基线 `start/files/complete`，每批最多 100 条
 - [x] 5.5 实现批次幂等、同版本哈希冲突、完成时数量与摘要校验
-- [x] 5.6 Room 4 → 5：稳定 `fileUid`、`activityUid`、`sync_state`、`sync_outbox`
+- [x] 5.6 Room Schema 引入稳定 `fileUid`、`activityUid`、`sync_state`、`sync_outbox`
 - [x] 5.7 四种扫描器保留旧 `fileUid`，旧数据库迁移不清空收藏和备注
 - [x] 5.8 Android WorkManager 联网后台上传，复用 JWT 自动刷新、指数退避并自动续轮排空 Outbox
 - [x] 5.9 同步 DTO 排除 URI、绝对路径、文件正文、备注和文件内容哈希
@@ -323,7 +324,7 @@ flowchart LR
 - [x] 5.12 实现后端增量 `/sync/changes`、严格序号和服务端 revision
 - [x] 5.13 把虚拟分类及关系迁移到 Room 并接入基线/增量同步
 - [x] 5.14 增加“我的”页面云端索引状态和手动同步入口
-- [ ] 5.15 将 Agent 查询切换为云端索引，并保留本地两阶段查询降级
+- [x] 5.15 文件 Agent 查询切换为云端索引；只有 Activity 保留本地两阶段查询
 - [ ] 5.16 使用实际 MySQL 和固定账号完成一次端到端基线联调
 
 ---

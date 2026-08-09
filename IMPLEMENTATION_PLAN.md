@@ -70,16 +70,17 @@
 
 ### 阶段 3：DeepSeek + Agent（预计 4 天）
 
-**目标**：SSE 流式问答、附件问答、Agent 结构化计划、确认与执行回执闭环。
+**目标**：统一 JSON 聊天、附件问答、云端索引查询、Agent 结构化计划、确认与执行回执闭环。
 
 - [ ] DeepSeek 适配：
   - Spring AI DeepSeek Starter 接入
   - 动态 Key 选择：ACCOUNT → 服务器 Key，GUEST → 请求头 `X-DeepSeek-Api-Key`
   - 多轮对话上下文拼接
-  - SSE 流式返回（`SseEmitter` + 心跳）
+  - `POST /conversations/{conversationId}/messages/chat` 统一 JSON 响应
+  - `clientMessageId` 幂等与请求指纹冲突校验
   - Token 统计与错误映射
 - [ ] Agent 模块：
-  - Prompt 构建（含附件文本、候选文件元数据、工具定义）
+  - Prompt 构建（含附件文本、服务端云端索引候选、工具定义）
   - 结构化计划输出与 Jackson 反序列化
   - 计划校验（action 枚举白名单、fileId 白名单、参数长度限制）
   - 计划过期（15 分钟）与状态机
@@ -137,11 +138,14 @@ docs/backend/
 │  │  │  │  ├─ AttachmentService.java
 │  │  │  │  ├─ AttachmentParser.java
 │  │  │  │  └─ AttachmentStorage.java
-│  │  │  ├─ agent/
+│  │  │  ├─ controller/
 │  │  │  │  ├─ AgentController.java
-│  │  │  │  ├─ AgentService.java
-│  │  │  │  ├─ AgentPlanController.java
-│  │  │  │  └─ AgentSseEmitter.java
+│  │  │  │  └─ MessageController.java
+│  │  │  ├─ agent/            # 路由与具体 Agent
+│  │  │  ├─ service/          # 业务接口
+│  │  │  │  └─ impl/          # 接口实现
+│  │  │  └─ support/
+│  │  │     └─ agent/         # Agent 内部解析、校验与上下文组件
 │  │  │  ├─ usage/
 │  │  │  │  └─ UsageService.java
 │  │  │  └─ infrastructure/

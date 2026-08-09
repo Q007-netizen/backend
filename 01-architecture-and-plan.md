@@ -10,7 +10,7 @@ FileMate 后端不是云端文件管理器。它负责账号鉴权、访客身�
 2. 创建对话并发送文本。
 3. 上传一个或多个附件，等待后端解析。
 4. 使用服务器 Key 或用户自己的 Key 调用 DeepSeek。
-5. 流式返回回答，并保存完整对话。
+5. 通过统一 JSON 聊天接口返回回答，并保存完整对话。
 6. 当指令涉及手机文件时，返回可校验的结构化操作计划。
 7. 用户确认后由 Android 本地执行，再把结果回传后端。
 
@@ -18,14 +18,16 @@ FileMate 后端不是云端文件管理器。它负责账号鉴权、访客身�
 
 ```mermaid
 flowchart LR
-    A["Android App\nRoom 文件索引"] -->|"指令 + 最小必要文件元数据"| B["Spring Boot API"]
+    A["Android App\nRoom 文件索引"] -->|"基线 / Outbox 增量元数据"| H["云端文件索引"]
+    A -->|"指令 + deviceId + selectedFileUids"| B["Spring Boot API"]
     A -->|"用户主动选择的附件"| C["附件解析服务"]
     C -->|"分段正文"| D["MySQL + 文件存储"]
+    H --> D
     B --> E["Agent 编排服务"]
     D --> E
     E -->|"文本上下文 + 工具定义"| F["DeepSeek API"]
     F -->|"回答或工具调用"| E
-    E -->|"SSE 回答 + 操作计划"| A
+    E -->|"JSON 回答 / 文件列表 / 操作计划"| A
     A -->|"用户确认后本地执行"| G["Android SAF / Shizuku / 本地仓库"]
     G -->|"执行结果"| B
 ```
@@ -35,12 +37,13 @@ flowchart LR
 - 固定账号、密码哈希和登录状态。
 - 访客匿名身份，不保存真实设备标识，只保存安装 ID 的不可逆哈希。
 - 对话、用户消息、Agent 回复和操作计划。
+- 客户端设备、同步检查点，以及不含路径、URI 和正文的云端文件元数据索引。
 - 用户主动上传的附件、附件元数据、解析正文分段和摘要。
 - Token 用量、耗时、错误码和计划执行结果。
 
 ### 2.2 后端禁止默认保存的数据
 
-- 手机完整文件目录、Android `content://` URI、QQ 私有目录路径。
+- 手机文件的真实 URI、绝对路径、QQ 私有目录路径和未经授权的文件正文。
 - 用户本地 DeepSeek API Key。
 - JWT 明文、Refresh Token 明文、固定账号明文密码。
 - 未经用户主动上传的文件正文。
@@ -66,7 +69,7 @@ flowchart LR
 | 数据库 | MySQL 8.0.36+ | `utf8mb4`、事务、JSON 和检查约束 |
 | 迁移工具 | Flyway | 生产环境禁止 Hibernate/MyBatis 自动建表 |
 | 鉴权 | Spring Security + Nimbus JWT | ES256 (ECDSA P-256)；私钥签名，公钥验证；Token 不落库 |
-| 接口 | Spring MVC + `SseEmitter` | 普通 REST 与 SSE 流式输出并存 |
+| 接口 | Spring MVC REST + JSON | 聊天、同步、附件和计划接口统一使用明确的 JSON 契约 |
 | 文件解析 | Apache Tika 3.3.1 | 当前 3.x 稳定版；统一提取 PDF、Office、文本和代码正文 |
 | Office 精细解析 | Apache POI 5.5.1 | Excel/PPT 需要结构化 sheet/slide 标记时使用 |
 | JSON | Jackson | Spring Boot 默认；Agent 结构化输出必须二次校验 |
@@ -268,10 +271,12 @@ DeepSeek Chat API 的核心输入是文本消息，不能假设模型能直接�
 - 用户自然语言指令。
 - 最近的会话消息。
 - 已解析的附件正文或摘要。
-- Android 主动提供的候选文件最小元数据。
+- 服务端按当前主体和 `deviceId` 从云端索引解析的候选文件。
+- Android 明确选择的稳定 `selectedFileUids`（可选，最多 30 个）。
 - 可用工具的 JSON Schema。
 
-候选文件不得默认包含完整 URI。P0 推荐字段：`localId`、`displayName`、`mimeType`、`sizeBytes`、`modifiedAtMillis`、`category`、`favorite`、`note`、`parentDisplayName`。
+云端候选只包含稳定 `fileUid`、设备归属和允许同步的最小元数据；Android
+`content://` URI、绝对路径和文件正文不得进入聊天请求或云端索引。
 
 ### 7.2 Agent 输出
 
@@ -344,15 +349,15 @@ DeepSeek Chat API 的核心输入是文本消息，不能假设模型能直接�
 
 - 接入 Spring AI DeepSeek Starter。
 - 实现服务器 Key/访客 Key 动态选择。
-- 实现多轮上下文、SSE、Token 统计和错误映射。
+- 实现统一 JSON 聊天、多轮上下文、Token 统计和错误映射。
 - 实现结构化计划、校验、过期和执行回执。
 - 完成标准：问答、附件问答、搜索计划、移动计划和删除计划通过契约测试。
 
 ### 阶段 4：Android 对接（4 个工作日）
 
-- Retrofit/OkHttp、Token 刷新、SSE、上传进度。
+- Retrofit/OkHttp、Token 刷新、聊天幂等和上传进度。
 - 替换 `BackendPendingAuthRepository`。
-- 新增 RemoteAgentRepository，并与现有 Room/FileRepository 协作。
+- 使用现有 `AgentRepository`，并与 Room、`FileRepository` 和云端索引同步协作。
 - Agent 页面增加消息流、附件、计划确认和执行结果。
 - 完成标准：本地服务器与云测试服务器均能完成端到端闭环。
 

@@ -1,4 +1,4 @@
-# REST 与 SSE 接口规范
+# REST 接口规范
 
 ## 1. 通用约定
 
@@ -287,7 +287,7 @@ JWT 中至少包含：
 
 ### 3.4 统一聊天幂等、附件与最终消息
 
-新 Android 调用 `/messages/chat` 时同时发送：
+当前 Android 调用 `/messages/chat` 时同时发送：
 
 - `clientMessageId`：每个逻辑消息固定 UUID，网络重试必须复用；同 ID 同指纹重放原响应，同 ID 不同指纹返回 `DUPLICATE_CLIENT_MESSAGE`。
 - `attachmentIds`：最多 5 个，仅允许当前会话中 `READY` 或 `TRUNCATED` 且尚未关联其他消息的附件。

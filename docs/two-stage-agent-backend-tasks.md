@@ -1,303 +1,113 @@
-# 两阶段 Agent 后端实施任务
+# 统一 Agent 聊天与 Activity 两阶段查询
 
-> 状态：后端 P0 核心链路已实现；真实 DeepSeek、数据库集成和端到端验收待执行。  
-> 前端状态：Android 客户端协议模型、本地结构化查询、降级解析和第二阶段调用已写入代码，但尚未编译验证。  
-> 边界：手机文件索引和真实文件操作仍由 Android 负责；后端不得保存完整手机文件索引，也不得生成 SQL。
+> 状态：当前实现说明
+> 更新时间：2026-08-09
 
-## 时间线查询扩展（2026-07-29）
+## 1. 目标
 
-时间线查询使用与普通文件查询并列的两阶段协议，不能把手机 Room
-中的 `file_activities` 整表同步到后端。
+后端只提供一个聊天写入口：
 
-### 第一阶段
+    POST /api/v1/conversations/{conversationId}/messages/chat
 
-```http
-POST /api/v1/agent/activity-query-plans
-Authorization: Bearer <access-token>
-X-DeepSeek-Api-Key: <guest-key，可选>
-Content-Type: application/json
-```
+文件查找和文件操作由服务端查询云端文件元数据索引。Android 不解析自然语言文件
+条件，也不向聊天接口上传自行组装的文件候选元数据。只有 Activity 时间线查询需要
+Android 访问本地 Room，因此保留同一聊天入口内的受限两阶段交互。
 
-请求体沿用 `FileQueryPlanRequest` 的
-`clientRequestId/content/locale/timezone/clientNow`。返回值包含：
+## 2. 新版客户端请求
 
-- `activityQueryPlanId`
-- `keywords`
-- `actions`
-- `sources`
-- `categories`
-- `occurredAfterMillis`、`occurredBeforeMillis`
-- `sortDirection`
-- `limit`（最大 30）
-- `confidence`
+每次聊天请求至少包含 `clientMessageId`、`question` 和 `deviceId`，并可携带：
 
-后端只负责解释“昨天打开过的 PDF”“最近从 QQ 新增的文件”等自然语言。
-Android 再校验计划，并在本地 Room 时间线执行。
-
-### 第二阶段
-
-`SendMessageRequest` 新增：
-
-```json
-{
-  "activityQueryPlanId": "79b455f8-2604-4afd-b1fd-bc4dfa0f04b8",
-  "activityCandidates": [
-    {
-      "activityId": 901,
-      "action": "打开",
-      "fileName": "简历.pdf",
-      "detail": "手动操作",
-      "occurredAtMillis": 1785250123000,
-      "localFileId": 1201,
-      "source": "MANUAL"
-    }
-  ],
-  "candidateFiles": [
-    {
-      "localId": 1201,
-      "displayName": "简历.pdf",
-      "sizeBytes": 680410,
-      "modifiedAtMillis": 1785200000000,
-      "favorite": false,
-      "note": ""
-    }
-  ]
-}
-```
+- `selectedFileUids`：用户明确勾选的稳定文件 UUID，最多 30 个且去重。
+- `attachmentIds`：已上传的会话附件，最多 5 个。
+- `clientRequestId`、`locale`、`timezone`、`clientNow`：幂等和本地化信息。
+- `activityQueryPlanId`、`activityCandidates`：仅用于 Activity 第二阶段。
+- `virtualCategories` 和语气设置：当前客户端状态的受限快照。
 
 约束：
 
-1. `activityQueryPlanId` 必须存在、未过期且属于当前账号或游客主体。
-2. `activityCandidates` 最多 30 条；只在当前模型请求中使用，不落库保存手机路径。
-3. 仍存在并且具备 `localFileId` 的活动，可同时加入 `candidateFiles`，用于展示文件卡片。
-4. 后续“把第一个重命名/收藏/删除”复用现有文件操作计划和用户确认流程。
-5. 已被永久删除、无法解析到当前 `localFileId` 的历史活动只能回答历史事实，不能生成文件操作计划。
-6. 历史会话继续通过 Android 的 `agent_message_files` 恢复关联文件卡片；后端只保存回答文本。
+- `clientMessageId` 必填且为 UUID，是最终消息交换的幂等键。
+- `deviceId` 必填且必须属于当前认证主体。
+- 请求不得包含 URI、绝对路径、SAF Tree URI 或文件正文。
+- 附件只通过 ID 引用，不在聊天请求中重复传输正文。
 
-## 1. 目标流程
+## 3. 普通聊天、文件查找和文件操作
 
-1. Android 将用户原始命令发送到第一阶段查询计划接口。
-2. 后端使用 DeepSeek 将命令转换为受限的 `FileQueryPlan`。
-3. Android 校验计划，并在本地 Room 文件索引中执行查询。
-4. Android 将最多 30 个候选文件和 `queryPlanId` 发送到现有消息接口。
-5. 后端生成最终回答或需要用户确认的文件操作计划。
-6. Android 展示文件卡片，并在用户确认后执行真实文件操作。
+    Android /messages/chat
+            ↓
+    RouteAgent 判断意图
+            ├─ CHAT：结合会话和附件直接回答
+            ├─ FIND：服务端按主体 + deviceId 查询云端索引
+            └─ 文件操作：服务端解析意图并查询可信候选
+                             ↓
+                  ANSWER / FILE_LIST / CONFIRMATION_REQUIRED
 
-第一阶段不得写入 `fm_message`，否则同一次用户输入会在会话历史中出现两次。
+文件相关请求必须遵循以下安全边界：
 
-## 2. P0：新增查询计划接口
+1. 模型只能生成结构化筛选意图，不能生成 SQL、路径、URI 或可信文件身份。
+2. 服务端通过 `FileSearchService` 查询当前主体和设备的云端索引。
+3. 用户明确选择时，服务端通过 `OperationTargetResolver` 重新解析
+   `selectedFileUids`，不能信任客户端展示缓存。
+4. 模型计划只能引用服务端本轮可信候选；越界文件 ID 必须拒绝。
+5. 所有文件变更都返回 `CONFIRMATION_REQUIRED`，真实操作由 Android 执行。
 
-### 2.1 接口
+## 4. Activity 两阶段流程
 
-```http
-POST /api/v1/agent/file-query-plans
-Authorization: Bearer <access-token>
-X-DeepSeek-Api-Key: <guest-key，可选>
-Content-Type: application/json
-```
+Activity 时间线只存在于 Android Room。
 
-请求体：
+### 4.1 第一阶段
 
-```json
-{
-  "clientRequestId": "6cf28f75-5a3c-4dd8-8e75-d847a8756d4d",
-  "content": "帮我找一下最近的五张图片",
-  "locale": "zh-CN",
-  "timezone": "Asia/Shanghai",
-  "clientNow": "2026-07-28T16:10:00+08:00"
-}
-```
+Android 首次调用 `/messages/chat`，只提交原始问题和通用请求字段。路由为
+`ACTIVITY` 时，后端返回 `responseType=LOCAL_ACTIVITY_QUERY_PLAN` 和
+`activityQueryPlan`。
 
-成功响应的 `data`：
+- 计划按认证主体隔离，默认有效期 5 分钟。
+- 中间计划响应不创建最终用户消息和助手消息。
+- 查询计划只包含枚举、关键词、时间范围、排序和数量，不包含 SQL 或文件路径。
 
-```json
-{
-  "queryPlanId": "67c9117f-e796-4a27-89fa-34729f06630a",
-  "intent": "SEARCH",
-  "keywords": [],
-  "categories": ["IMAGE"],
-  "source": null,
-  "modifiedAfterMillis": null,
-  "modifiedBeforeMillis": null,
-  "minimumSizeBytes": null,
-  "maximumSizeBytes": null,
-  "favoriteOnly": false,
-  "sortField": "MODIFIED_AT",
-  "sortDirection": "DESC",
-  "limit": 5,
-  "confidence": 0.98
-}
-```
+### 4.2 第二阶段
 
-### 2.2 DTO 与 VO
+Android 在 Room `file_activities` 执行计划后，再次调用同一个 `/messages/chat`，
+复用原 `clientMessageId` 和原始问题，并提交 `activityQueryPlanId` 与最多 30 条
+`activityCandidates`。
 
-新增：
+- 计划 ID 必须存在、未过期、属于当前主体，并与原始问题一致。
+- 活动候选只用于本次回答，不持久化手机路径。
+- 第二阶段直接进入 `ActivityAgent`，不再次调用路由模型。
 
-- `FileQueryPlanRequestDTO`
-- `FileQueryPlanVO`
-- `FileQueryIntent`
-- `FileQueryCategory`
-- `FileQuerySource`
-- `FileQuerySortField`
-- `FileQuerySortDirection`
+## 5. 统一响应类型
 
-枚举必须与 Android 当前协议完全一致：
+| responseType | 用途 | 是否持久化最终消息 |
+|---|---|---:|
+| `ANSWER` | 普通问答、附件问答或无候选说明 | 是 |
+| `FILE_LIST` | 展示服务端云端索引候选，等待用户勾选 | 是 |
+| `CONFIRMATION_REQUIRED` | 返回等待用户确认的文件操作计划 | 是 |
+| `LOCAL_ACTIVITY_QUERY_PLAN` | Activity 第一阶段受限查询计划 | 否 |
 
-- `intent`：`SEARCH`、`OPEN`、`RENAME`、`MOVE_TO_TRASH`、`TOGGLE_FAVORITE`、`ADD_TO_VIRTUAL_CATEGORY`、`REMOVE_FROM_VIRTUAL_CATEGORY`
-- `categories`：`DOCUMENT`、`PDF`、`WORD`、`EXCEL`、`PPT`、`TEXT`、`IMAGE`、`VIDEO`、`AUDIO`、`ARCHIVE`、`APK`、`CODE`、`OTHER`
-- `source`：`QQ`、`DOWNLOADS`、`DOCUMENTS`
-- `sortField`：`MODIFIED_AT`、`DISCOVERED_AT`、`SIZE`、`NAME`
-- `sortDirection`：`ASC`、`DESC`
+## 6. 幂等与消息持久化
 
-### 2.3 Controller 和 Service
+- `clientMessageId` 与规范化请求指纹一起保存。
+- 相同 ID、相同请求重试时复用已完成的消息、文件卡片和计划，不再次调用模型。
+- 相同 ID、不同请求体必须返回冲突。
+- Activity 两阶段复用同一 ID，第二阶段完成最终消息持久化。
+- `fm_message_file_ref` 保存服务端文件引用快照，历史会话不依赖 Android 重新上传候选。
 
-新增：
+## 7. 代码职责
 
-- `AgentFileQueryController`
-- `IAgentFileQueryPlannerService`
-- `AgentFileQueryPlannerServiceImpl`
-- `FileQueryPlanValidator`
-- `FileQueryPlanPromptBuilder`
+- `AgentController`：聊天、计划决定、执行认领和结果回传入口。
+- `AgentServiceImpl`：统一聊天编排、请求幂等和 Activity 第二阶段短路。
+- `RouteAgent`：确定 CHAT、FIND、ACTIVITY 或具体文件操作路由。
+- `FileSearchService`：服务端云端索引查询。
+- `OperationTargetResolver`：按稳定 UID 解析用户明确选择。
+- `AgentPlanOutputValidator`：计划动作、参数和候选白名单校验。
+- `ActivityQueryPlanCache`：Activity 查询计划的主体隔离和短期缓存。
+- `OperationPlanPersistenceService`：最终消息、文件引用和操作计划持久化。
 
-服务职责：
+## 8. 验收标准
 
-1. 解析登录用户或游客身份。
-2. 复用现有 DeepSeek API Key 选择策略。
-3. 使用结构化输出生成查询计划。
-4. 严格反序列化、白名单校验和范围归一化。
-5. 返回 `queryPlanId`，但不创建对话消息。
-
-## 3. P0：查询计划安全校验
-
-必须执行：
-
-- `content` 非空，最大长度 2,000 字符。
-- `clientRequestId` 必须是合法 UUID，并支持短期幂等。
-- `timezone` 必须是合法 `ZoneId`。
-- `clientNow` 必须是合法 ISO-8601 时间。
-- `keywords` 最多 8 个，单个最大 100 字符。
-- `limit` 必须在 1～50，后端推荐最大返回 30。
-- `confidence` 必须在 0～1。
-- 时间范围和大小范围的下限不得大于上限。
-- 禁止模型返回 SQL、URI、文件系统路径或 Android `content://` 地址。
-- 所有枚举必须使用白名单，未知值直接拒绝。
-- 变更类意图不能直接执行文件操作，只能用于第二阶段生成确认计划。
-
-建议错误码：
-
-- `FILE_QUERY_PLAN_INVALID`
-- `FILE_QUERY_PLAN_UNSUPPORTED`
-- `FILE_QUERY_PLAN_EXPIRED`
-- `FILE_QUERY_PLAN_NOT_OWNED`
-- `AI_QUERY_PLANNER_TIMEOUT`
-- `AI_QUERY_PLANNER_OUTPUT_INVALID`
-
-## 4. P0：查询计划短期缓存
-
-第一阶段不写入会话表，但第二阶段需要通过 `queryPlanId` 取回并核验原始计划。
-
-最低实现可以使用带过期时间的内存缓存，生产环境建议 Redis：
-
-- Key：`principalType + principalId + queryPlanId`
-- Value：已校验的 `FileQueryPlan`
-- TTL：5 分钟
-- 同一 `clientRequestId` 在 TTL 内返回相同结果
-- 只能由创建该计划的主体使用
-- 后端不得在缓存中保存 DeepSeek API Key
-
-## 5. P0：扩展第二阶段消息接口
-
-在现有 `SendMessageDTO` 中增加可选字段：
-
-```java
-private String queryPlanId;
-```
-
-要求：
-
-1. 字段保持可选，兼容旧版 Android。
-2. 提供后必须验证计划存在、未过期且属于当前主体。
-3. `candidateFiles` 最大 30 个。
-4. 第二阶段 Prompt 必须同时包含：
-   - 用户原始命令
-   - 已校验的第一阶段查询计划
-   - Android 实际查询得到的候选文件
-5. 最终 `affectedFileIds` 必须是本轮 `candidateFiles.localId` 的子集。
-6. 搜索请求可以只返回回答；删除、重命名、收藏、移动和虚拟分类操作必须返回结构化操作计划。
-7. 所有变更操作必须设置 `requiresConfirmation=true`。
-
-## 6. P0：Prompt 约束
-
-第一阶段 Prompt 只允许生成 JSON 查询条件，不注入：
-
-- 会话历史
-- 候选文件
-- 附件正文
-- 手机完整目录
-- 用户 API Key
-
-建议参数：
-
-- `temperature`：0～0.2
-- 最大输出 Token：300
-- 超时后返回 `AI_QUERY_PLANNER_TIMEOUT`
-
-模型必须遵守：
-
-- “最近五张图片” → `IMAGE + MODIFIED_AT DESC + limit=5`
-- “昨天从 QQ 下载的三个 PDF” → `PDF + QQ + 时间范围 + limit=3`
-- “超过 100MB 的视频” → `VIDEO + minimumSizeBytes`
-- “收藏的 Word 文档” → `WORD + favoriteOnly=true`
-- 模糊文件名只能放入 `keywords`，不能自行伪造候选文件 ID。
-
-## 7. P0：测试任务
-
-### 单元测试
-
-- [ ] 中文数量词：一、两、五、十、二十
-- [ ] 今天、昨天、最近一周、最近一个月的时区换算
-- [ ] KB、MB、GB 大小范围
-- [x] 所有分类、来源、排序枚举
-- [x] 非法 JSON、未知枚举、越界 limit 和反向范围
-- [x] 模型返回 SQL、URI、路径时拒绝
-- [x] 第一阶段不写入 `fm_message`
-
-### 集成测试
-
-- [ ] 登录账号使用服务端 DeepSeek Key
-- [ ] 游客未传 Key 返回 `AI_KEY_REQUIRED`
-- [ ] 游客 Key 只在当前请求使用，不入库、不入日志
-- [ ] `clientRequestId` 重试不重复调用模型
-- [ ] `queryPlanId` 不能跨账号、跨游客会话使用
-- [ ] 过期计划返回 `FILE_QUERY_PLAN_EXPIRED`
-- [ ] 第二阶段候选文件超过 30 个时拒绝
-- [ ] `affectedFileIds` 不属于候选文件时拒绝
-- [ ] 普通聊天不调用查询计划接口
-
-### 端到端验收
-
-- [ ] “帮我找一下最近的五张图片”返回五张真实文件卡片
-- [ ] “删除最近五张图片”先展示五个文件，再要求确认
-- [ ] 没有匹配文件时 Android 不调用第二阶段消息接口
-- [ ] 第一阶段服务不可用时 Android 本地规则降级仍可搜索常见条件
-
-## 8. 文档同步任务
-
-- [x] 更新 `openapi.yaml`
-- [x] 更新 `02-api-specification.md`
-- [x] 更新 `03-android-integration.md`
-- [x] 更新 `docs/design.md`
-- [x] 更新 `docs/execution-steps.md`
-- [ ] 如新增 Redis，更新 `04-deployment-and-acceptance.md` 和环境变量示例
-
-## 9. 完成定义
-
-只有同时满足以下条件才可以将后端任务标记完成：
-
-1. 第一阶段接口通过结构化输出和白名单校验。
-2. 查询计划不会写入会话消息。
-3. 第二阶段能通过 `queryPlanId` 读取并核验计划。
-4. 候选文件限制为 30 个。
-5. 变更操作仍由 Android 确认和执行。
-6. OpenAPI、Markdown 和实现保持一致。
-7. 单元测试、集成测试和核心端到端用例通过。
+- 普通聊天、文件查找和文件操作只调用 `/messages/chat`。
+- 文件查询不依赖 Android 解析自然语言或上传文件候选元数据。
+- `selectedFileUids` 跨主体、跨设备、重复或失效时被拒绝。
+- Activity 两次请求使用同一聊天入口，计划不能跨主体或过期复用。
+- 相同 `clientMessageId` 重试不产生重复消息、重复计划或重复 AI 调用。
+- 文件变更未经用户确认不能进入执行状态。
+- 请求、日志和数据库中不出现 Android URI、绝对路径或用户 API Key。

@@ -2,7 +2,7 @@
 
 > 本文档描述系统架构设计、模块划分和数据流。
 > 所有代码实现必须符合本文约定的依赖方向和模块边界。
-> 最后更新：2026-07-16
+> 最后更新：2026-08-09
 
 ---
 
@@ -11,21 +11,19 @@
 ```
 Android App (Room 文件索引)
     │
-    ├── 原始指令 ──→ 查询计划服务 ──→ DeepSeek API
-    │                      │
-    │  ←── 受限 FileQueryPlan ─────┘
-    │
-    ├── Room 本地查询结果（最多 30 个候选）──→ Spring Boot API
+    ├── 基线 / Outbox 增量元数据 ──→ 云端文件索引
+    │                                    │
+    ├── /messages/chat ──→ Agent 编排服务 ──→ DeepSeek API
+    │   deviceId + selectedFileUids       │
     │                                    │
     ├── 用户主动上传的附件 ──→ 附件解析服务 (Tika/POI)
     │                                    │
     │                              MySQL + 文件存储
     │                                    │
-    │                              Agent 编排服务 ──→ DeepSeek API
-    │                                    │
-    │                              SSE 回答 + 操作计划
-    │                                    │
-    │  ←── 流式回答 + 结构化计划 ────────┘
+    │  ←── JSON 回答 / 文件列表 / 结构化计划 ───────┘
+    │
+    ├── Activity 查询计划 ──→ Room 本地时间线
+    │  ←── activityQueryPlanId + activityCandidates
     │
     ├── 用户确认 ──→ Android SAF / Shizuku 本地执行
     │
@@ -84,12 +82,12 @@ Android App (Room 文件索引)
 
 ### agent — Agent
 
-- 第一阶段查询计划：原始命令 → 受限 `FileQueryPlan`，不创建 `fm_message`
-- 查询计划安全校验：枚举、时间/大小范围、数量、SQL/URI/路径拒绝
-- 查询计划缓存：按主体隔离，5 分钟 TTL，`clientRequestId` 幂等
-- 消息发送（非流式/SSE 流式）
-- 第二阶段 Prompt：原始指令 + 已校验查询计划 + 上下文消息 + 附件正文
-  + 最多 30 个候选文件元数据 + 工具 JSON Schema
+- 统一入口：`POST /conversations/{conversationId}/messages/chat`，返回完整 JSON
+- 文件查询：按主体和 `deviceId` 查询服务端云端索引，不接收 Android 构造的文件候选元数据
+- 精确选择：Android 只回传用户明确选择的 `selectedFileUids`，服务端重新校验设备归属和有效性
+- Activity 例外：首次返回受限 `LOCAL_ACTIVITY_QUERY_PLAN`，Android 查询本地时间线后
+  通过同一聊天入口提交 `activityQueryPlanId` 和最多 30 条 `activityCandidates`
+- Prompt：原始指令 + 上下文消息 + 附件正文 + 服务端可信文件候选 + 工具 JSON Schema
 - DeepSeek 调用：动态 Key 选择（ACCOUNT → 服务器 Key，GUEST → 请求头 Key）
 - 结构化计划：Jackson 反序列化 → 枚举白名单校验 → 文件 ID 白名单校验 → 参数校验
 - 计划状态机：PROPOSED → CONFIRMED → EXECUTING → SUCCEEDED/PARTIAL_SUCCESS/FAILED
@@ -109,42 +107,35 @@ Android App (Room 文件索引)
 - 存储适配器接口 `AttachmentStorage`（本地文件系统实现，后续可换 MinIO/S3）
 - DeepSeek 适配器（封装 Spring AI ChatClient）
 
-## 数据流：查询计划 → 本地查询 → 操作计划 → 执行
+## 数据流：统一聊天 → 云端索引查询 → 操作计划 → 执行
 
 ```
-1. Android: POST /agent/file-query-plans
-   → {clientRequestId, content, locale, timezone, clientNow}
+1. Android: 通过基线与 Outbox 增量同步不含 URI、路径和正文的文件元数据
+   → 服务端按主体和设备维护云端索引
 
-2. 后端: 调用 DeepSeek 生成并严格校验 FileQueryPlan
-   → 以 queryPlanId 缓存 5 分钟
-   → 不写入 fm_message
+2. Android: POST /conversations/{id}/messages/chat
+   → {clientMessageId, question, deviceId, selectedFileUids, attachmentIds, ...}
 
-3. Android: 校验 FileQueryPlan，在 Room 本地索引查询
-   → 选出最多 30 个真实候选文件
+3. 后端: 校验会话和设备归属，按路由从云端索引解析可信候选
+   → 构建 Prompt，调用 DeepSeek，严格校验结构化输出
+   → 返回 ANSWER / FILE_LIST / CONFIRMATION_REQUIRED
 
-4. Android: POST /conversations/{id}/messages/stream
-   → {clientMessageId, content, queryPlanId, attachmentIds, candidateFiles, responseMode}
+4. 如果路由为 ACTIVITY：首次返回 LOCAL_ACTIVITY_QUERY_PLAN
+   → Android 查询 Room 时间线
+   → 携带 activityQueryPlanId + activityCandidates 再次调用同一 /messages/chat
 
-5. 后端: 验证 queryPlanId 的主体和 TTL，保存 USER 消息
-   → 构建 Prompt（含附件文本、候选文件）
-   → 调用 DeepSeek（SSE 流式）
-   → event: content.delta    (流式文本)
-   → event: plan.created     (如果模型输出了计划)
-   → event: usage
-   → event: done
-
-6. Android: 展示计划，用户确认
+5. Android: 展示计划，用户确认
    → POST /agent/plans/{planId}/decision  {decision: CONFIRMED}
 
-7. Android: 使用 clientExecutionId 认领执行权
+6. Android: 使用 clientExecutionId 认领执行权
    → POST /agent/plans/{planId}/execution
    → 后端原子切换 CONFIRMED/PROPOSED → EXECUTING
 
-8. Android: 认领成功后本地逐一执行文件操作
+7. Android: 认领成功后本地逐一执行文件操作
    → POST /agent/plans/{planId}/result
    → {status: SUCCEEDED/PARTIAL_SUCCESS/FAILED, items: [...]}
 
-9. 后端: 更新计划最终状态，记录每项结果
+8. 后端: 更新计划最终状态，记录每项结果
 ```
 
 ## 依赖方向

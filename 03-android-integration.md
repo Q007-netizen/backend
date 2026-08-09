@@ -10,42 +10,41 @@
 - WorkManager 2.10.2 定期扫描。
 - SAF、完整文件访问权限和可选 Shizuku QQ 文件访问。
 - Android Keystore + AES/GCM 保存用户自己的 DeepSeek API Key。
-- `AuthRepository` 和 `AgentRepository` 接口，但尚未接入真实网络层。
-- 本地 `AgentViewModel` 当前只是关键词搜索，需要替换为远程 Agent + 本地执行协作模式。
+- 已接入 `FileMateApiService`、`NetworkModule`、`AuthRepository`、
+  `AgentRepository` 和云端索引同步 Repository。
+- `AgentViewModel` 已使用统一远程 Agent 聊天，并在本地完成计划确认、文件操作和结果回传。
 
-后端开发不得要求删除 Room 或将文件索引迁移到服务器。Room 是手机文件状态的唯一事实来源。
+Room 仍是手机文件状态和真实 URI 的唯一事实来源；Android 只把经过白名单裁剪、
+不含路径和 URI 的元数据同步到服务端云端索引。
 
-## 2. 推荐新增依赖
+## 2. 当前网络依赖
 
 | 能力 | 选型 | 用途 |
 |---|---|---|
-| REST/Multipart | Retrofit | 登录、对话、附件、计划回执 |
-| HTTP/SSE | OkHttp | SSE 流读取、上传进度、连接池 |
-| JSON | kotlinx.serialization | DTO 序列化；枚举未知值需兼容 |
+| REST/Multipart | Retrofit | 登录、同步、对话、附件、统一聊天、计划回执 |
+| HTTP | OkHttp | 鉴权拦截、自动刷新、上传进度和连接池 |
+| JSON | Gson | Retrofit DTO 序列化；枚举按当前契约维护 |
 | 图片 | Coil Compose | 后续对话附件缩略图，可选 |
 | Token 安全存储 | Android Keystore | 沿用现有加密实现 |
 | 后台重试 | WorkManager | 仅用于可幂等的上传/回执，不用于实时聊天 |
 
-依赖版本在真正接入时以 Maven Central 稳定版为准，并锁定到 Gradle 文件；不要使用动态版本 `+`。
+依赖版本锁定在 Gradle 文件中，不使用动态版本 `+`。
 
-## 3. 推荐目录结构
+## 3. 当前目录结构
 
 ```text
 data/
-├─ network/
-│  ├─ api/AuthApi.kt
-│  ├─ api/ConversationApi.kt
-│  ├─ api/AttachmentApi.kt
-│  ├─ api/AgentApi.kt
-│  ├─ dto/
-│  ├─ interceptor/AuthInterceptor.kt
-│  ├─ interceptor/RequestIdInterceptor.kt
-│  ├─ auth/TokenAuthenticator.kt
-│  └─ sse/AgentSseClient.kt
+├─ remote/
+│  ├─ ApiModels.kt
+│  ├─ FileMateApiService.kt
+│  └─ NetworkModule.kt
 ├─ repository/
-│  ├─ RemoteAuthRepository.kt
-│  ├─ RemoteConversationRepository.kt
-│  └─ RemoteAgentRepository.kt
+│  ├─ AuthRepository.kt
+│  ├─ ConversationRepository.kt
+│  ├─ AttachmentRepository.kt
+│  ├─ AgentRepository.kt
+│  ├─ CloudIndexSyncRepository.kt
+│  └─ AgentPlanExecutionRepository.kt
 └─ security/
    ├─ SecureApiKeyStore.kt
    └─ SecureTokenStore.kt
@@ -357,7 +356,7 @@ val authRepository: AuthRepository = BackendPendingAuthRepository()
 当前 `AgentViewModel` 只调用 `FileRepository.search(extractKeyword(query))`。改造后：
 
 - `FileRepository` 仍负责本地候选搜索与实际文件操作。
-- `RemoteAgentRepository` 负责对话、附件和 DeepSeek 请求。
+- `AgentRepository` 负责统一聊天、计划决定、执行认领和结果回传。
 - `ExecuteAgentPlanUseCase` 负责确认后的本地执行。
 - ViewModel 不直接依赖 Retrofit API。
 
@@ -394,7 +393,7 @@ Room 版本 7 新增 `agent_plan_executions` 与 `agent_plan_execution_items`。
 - 固定账号登录、退出、Token 过期自动刷新。
 - 不登录进入，未配置 Key 时明确提示，配置后可以问答。
 - 上传 PDF/Word/Excel/文本并显示解析状态。
-- SSE 中断后重试不产生重复消息。
+- 聊天请求超时或断网后使用相同 `clientMessageId` 重试，不产生重复消息或重复 AI 调用。
 - 删除/移动计划必须弹确认，拒绝时不改变本地文件。
 - 批量收藏和取消收藏达到目标状态，重复执行不发生反转。
 - 单文件重命名展示旧名称和新名称；同名冲突、非法名称和权限失败均不覆盖原文件。

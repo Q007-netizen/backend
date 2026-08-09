@@ -165,7 +165,7 @@ ON filemate.* TO 'filemate_app'@'%';
 
 ## 7. HTTPS 与反向代理
 
-Nginx 对 SSE 路由必须：
+Nginx 对统一 REST/JSON 接口配置合理的 AI 请求超时：
 
 ```nginx
 location /api/v1/ {
@@ -176,18 +176,10 @@ location /api/v1/ {
     proxy_set_header X-Request-Id $request_id;
     proxy_read_timeout 180s;
 }
-
-location ~ ^/api/v1/conversations/.*/messages/stream$ {
-    proxy_pass http://filemate:8080;
-    proxy_http_version 1.1;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 180s;
-    add_header X-Accel-Buffering no;
-}
 ```
 
-必须使用可信 TLS 证书，APK 不关闭证书校验。
+聊天接口返回完整 JSON，不需要关闭代理缓冲或配置事件流专用路由。必须使用可信
+TLS 证书，APK 不关闭证书校验。
 
 ## 8. 备份和清理
 
@@ -221,7 +213,8 @@ location ~ ^/api/v1/conversations/.*/messages/stream$ {
 
 - OpenAPI 响应字段与 Controller 一致。
 - Android DTO 可以解析新增未知字段和未知枚举兜底值。
-- SSE 事件顺序、心跳、错误和断线重试。
+- `/messages/chat` 请求/响应字段、枚举和错误结构与 Android DTO 一致。
+- 契约中不存在旧 `/messages/stream` 和独立文件/活动查询计划入口。
 
 ## 10. 首轮测试验收清单
 
@@ -235,7 +228,7 @@ location ~ ^/api/v1/conversations/.*/messages/stream$ {
 - [ ] 超大、不支持或损坏文件给出明确错误且服务不崩溃。
 - [ ] 文件移动、重命名、删除只生成计划，不由服务器直接执行。
 - [ ] Android 拒绝计划后本地文件不发生变化。
-- [ ] SSE 中断重试不生成重复消息和重复 AI 请求。
+- [ ] 聊天超时或断网后复用 `clientMessageId` 重试，不生成重复消息和重复 AI 请求。
 - [ ] 日志、数据库和错误响应中均不存在 API Key、密码或 Token 明文。
 - [ ] 云测试环境 HTTPS、MySQL 和附件持久卷重启后数据仍存在。
 
@@ -246,5 +239,5 @@ location ~ ^/api/v1/conversations/.*/messages/stream$ {
 3. 搜索日志配置中是否打印 Header 或请求体。
 4. 使用错误 DeepSeek Key 验证不会回显 Key。
 5. 上传路径穿越文件名、伪造 MIME 和压缩炸弹样例。
-6. 模拟 DeepSeek 超时、429、5xx 和 SSE 中断。
+6. 模拟 DeepSeek 超时、429、5xx，以及客户端在响应返回前断网。
 7. 真机验证用户确认前不存在任何写文件操作。

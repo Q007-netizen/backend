@@ -12,27 +12,27 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AgentChatResponseVO {
 
-    /** 最终可见交换对应的服务端消息 ID；中间本地查询计划为空。 */
+    /** 最终可见交换对应的服务端消息 ID；Activity 查询计划响应为空。 */
     String userMessageId;
 
-    /** 最终持久化后的助手消息；中间本地查询计划为空。 */
+    /** 最终持久化后的助手消息；Activity 查询计划响应为空。 */
     MessageVO assistantMessage;
 
     /**
      * ANSWER：直接显示答案
-     * LOCAL_QUERY_PLAN：Android 根据计划查询 Room
+     * LOCAL_ACTIVITY_QUERY_PLAN：Android 根据受限计划查询本地活动时间线
      */
     String responseType;
 
     AgentTypeEnum route;//路由
 
     /**
-     * 普通聊天结果；查询计划模式下可以为空。
+     * 普通聊天结果；Activity 查询计划模式下可以为空。
      */
     String answer;
 
     /**
-     * 本地查询计划；普通聊天模式下可以为空。
+     * Activity 本地时间线查询计划；其他响应模式下可以为空。
      */
     /** Android 在本地 Room 时间线中执行的只读查询计划。 */
     ActivityQueryPlanVO activityQueryPlan;

@@ -18,7 +18,8 @@ import java.util.List;
 @AllArgsConstructor
 public class AgentChatRequestDTO {
 
-    /** Android 生成的最终消息幂等 UUID。旧客户端可不传。 */
+    /** 新版 Android 为每次最终可见消息交换生成的幂等 UUID。 */
+    @NotBlank(message = "客户端消息 ID 不能为空")
     @Pattern(
             regexp = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
             message = "客户端消息 ID 必须是 UUID"

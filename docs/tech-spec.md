@@ -16,7 +16,7 @@
 | 数据库 | MySQL | 8.0.36+ |
 | 迁移工具 | Flyway | Spring Boot 自带版本 |
 | 鉴权 | Spring Security + Nimbus JWT | ES256 (ECDSA P-256) |
-| 接口 | Spring MVC + SseEmitter | — |
+| 接口 | Spring MVC REST + JSON | 聊天统一使用非流式 JSON 响应 |
 | 文件解析 | Apache Tika | 3.3.1 |
 | Office 解析 | Apache POI | 5.5.1 |
 | JSON | Jackson | Spring Boot 默认 |
@@ -66,6 +66,10 @@ com.filemate.server
 ├── controller/      # REST 控制器（仅处理请求/响应，不调 Mapper）
 ├── service/         # 业务逻辑接口
 │   └── impl/        # Service 实现类
+├── support/         # 按业务域归类的内部协作组件（不作为 Controller 接口层）
+│   ├── agent/       # Agent 编排、解析、校验与上下文组件
+│   ├── attachment/  # 附件解析、清理、调度与领域事件
+│   └── document/    # Office 文档解析组件
 ├── mapper/          # MyBatis-Plus Mapper 接口
 ├── domain/          # 领域模型
 │   ├── po/          # 持久化对象（MyBatis-Plus 实体，对应 fm_* 表）
@@ -76,7 +80,8 @@ com.filemate.server
 ├── exception/       # 业务异常
 ├── handler/         # 全局异常处理
 ├── utils/           # 工具类（KeyGenerator、RequestContext）
-└── infrastructure/  # 外部适配器（存储适配器、DeepSeek 适配器，后续扩展）
+└── infrastructure/  # 外部适配器
+    └── ai/          # DeepSeek 等 AI 客户端工厂
 ```
 
 ### 命名约定

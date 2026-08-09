@@ -1,7 +1,7 @@
 # FileMate 后端开发文档
 
-> 文档基线日期：2026-07-27  
-> 适用产品：FileMate Android 0.1.x 及配套 Spring Boot 后端  
+> 文档基线日期：2026-08-09
+> 适用产品：当前 FileMate Android 客户端及配套 Spring Boot 后端
 > 目标读者：后端开发、Android 开发、测试与部署人员
 
 本目录是后端实现的正式交接规范。开发人员应先阅读架构文档，再以接口文档和数据库脚本为实现依据。
@@ -9,12 +9,12 @@
 ## 文档导航
 
 1. [总体架构、技术选型与开发计划](./01-architecture-and-plan.md)
-2. [REST 与 SSE 接口规范](./02-api-specification.md)
+2. [REST 接口规范](./02-api-specification.md)
 3. [Android 前端技术选型与对接说明](./03-android-integration.md)
 4. [部署、配置、安全与验收](./04-deployment-and-acceptance.md)
 5. [OpenAPI 3.1 契约](./openapi.yaml)
 6. [MySQL 8 完整建表脚本](./sql/V1__filemate_backend.sql)
-7. [两阶段 Agent 后端实施任务](./docs/two-stage-agent-backend-tasks.md)
+7. [统一 Agent 聊天链说明](./docs/two-stage-agent-backend-tasks.md)
 
 ## 当前代码实现状态
 
@@ -24,17 +24,17 @@
 - 已实现附件上传、Apache Tika 正文提取、POI Excel/PPT 结构化标记、
   正文分段持久化、受限线程池异步解析、60 秒超时、解析状态查询、
   软删除、异步物理文件清理，以及每日按主键游标分页执行的到期附件清理。
-- 已实现 DeepSeek 普通响应和模型 Token SSE 流；结构化响应只增量发送
-  `answer` 文本，流结束后再严格校验计划 JSON 并持久化。访客 Key 只通过
-  `X-DeepSeek-Api-Key` 临时传递，登录账号复用懒加载的服务端 `ChatClient` Bean
-  和 `DEEPSEEK_API_KEY`；活跃 SSE 每15秒发送一次注释心跳。
+- 已实现统一 `POST /conversations/{conversationId}/messages/chat` JSON 聊天入口。
+  访客 Key 只通过 `X-DeepSeek-Api-Key` 临时传递，登录账号复用服务端
+  `ChatClient` 和 `DEEPSEEK_API_KEY`。
 - 消息发送支持 `clientMessageId` 幂等重试：相同请求复用已保存的消息和计划，
   不再次调用模型；不同请求体复用同一幂等键时返回冲突。
-- 普通响应和 SSE 共用 `AgentPromptBuilder`：统一注入最近 20 条已完成消息、
-  附件解析正文、候选文件 JSON 和操作工具 Schema。
-- 已实现两阶段 Agent：第一阶段生成 5 分钟有效的受限查询计划，Android 在
-  Room 本地查询后，将 `queryPlanId` 和最多 30 个候选文件发送到第二阶段。
-- 已实现 Agent 结构化计划保存、操作枚举与候选文件白名单校验、确认/拒绝、
+- 文件查找和文件操作由服务端根据 `deviceId` 查询云端元数据索引；Android
+  只在用户明确选择候选时回传最多 30 个 `selectedFileUids`。
+- Activity 查询保留受限本地两阶段流程：首次聊天返回
+  `LOCAL_ACTIVITY_QUERY_PLAN`，Android 查询 Room 时间线后携带
+  `activityQueryPlanId` 和 `activityCandidates` 再次调用同一聊天接口。
+- 已实现 Agent 结构化计划保存、服务端候选白名单校验、确认/拒绝、执行认领、
   过期控制和 Android 逐文件执行结果回传。
 - 第二阶段使用独立严格解析器和通用计划校验器：未知字段、未知动作、尾随 JSON、
   重复/越界文件 ID 会被拒绝，所有变更动作由后端强制确认。
@@ -55,7 +55,8 @@
 
 ## 已确认的产品决策
 
-- 文件索引和文件管理操作以 Android 本地为准，后端不保存手机的完整文件目录。
+- Android 通过基线和增量同步上传不含路径、URI 和正文的文件元数据；后端保存
+  云端索引用于 Agent 查询，真实文件和文件系统写操作仍只存在于 Android。
 - Agent 可以接收用户主动上传的附件，并解析附件正文。
 - 保存登录用户和访客的对话记录。
 - 固定账号保存在 MySQL，不开放注册，不建设后台管理系统。
@@ -71,7 +72,7 @@
 |---|---:|
 | 固定账号登录、访客会话、JWT 刷新 | P0 |
 | 对话列表、消息保存、删除对话 | P0 |
-| DeepSeek 流式问答 | P0 |
+| DeepSeek JSON 问答 | P0 |
 | PDF/Office/文本/代码附件解析 | P0 |
 | Agent 结构化文件操作计划 | P0 |
 | Android 执行结果回传 | P0 |

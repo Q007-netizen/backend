@@ -1,7 +1,7 @@
 package com.filemate.server.enums;
 
 /**
- * Android 本地文件索引支持的文件分类。
+ * 服务端云端文件索引查询支持的标准文件分类。
  */
 public enum FileQueryCategory {
     DOCUMENT,

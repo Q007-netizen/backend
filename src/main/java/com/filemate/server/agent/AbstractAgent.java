@@ -9,7 +9,6 @@ import com.filemate.server.domain.po.FmMessage;
 import com.filemate.server.domain.po.FmMessageFileRef;
 import com.filemate.server.domain.vo.AgentChatResponseVO;
 import com.filemate.server.domain.vo.AgentFileVO;
-import com.filemate.server.domain.vo.AgentPlanVO;
 import com.filemate.server.domain.vo.MessageVO;
 import com.filemate.server.enums.AgentTone;
 import com.filemate.server.enums.AgentTypeEnum;
@@ -18,16 +17,16 @@ import com.filemate.server.exception.BusinessException;
 import com.filemate.server.mapper.FmConversationMapper;
 import com.filemate.server.mapper.FmMessageFileRefMapper;
 import com.filemate.server.mapper.FmMessageMapper;
-import com.filemate.server.service.AgentChatAttachmentService;
-import com.filemate.server.service.AgentChatRequestFingerprint;
-import com.filemate.server.service.AgentConversationContextService;
-import com.filemate.server.service.AgentPlanOutputValidator;
-import com.filemate.server.service.AgentTonePromptResolver;
-import com.filemate.server.service.ConversationFileListContext;
-import com.filemate.server.service.DeepSeekClientFactory;
+import com.filemate.server.support.agent.AgentChatAttachmentService;
+import com.filemate.server.support.agent.AgentChatRequestFingerprint;
+import com.filemate.server.support.agent.AgentConversationContextService;
+import com.filemate.server.support.agent.AgentPlanOutputValidator;
+import com.filemate.server.support.agent.AgentTonePromptResolver;
+import com.filemate.server.support.agent.ConversationFileListContext;
+import com.filemate.server.infrastructure.ai.DeepSeekClientFactory;
 import com.filemate.server.service.IConversationService;
-import com.filemate.server.service.OperationAgentMapper;
-import com.filemate.server.service.OperationPlanPersistenceService;
+import com.filemate.server.support.agent.OperationAgentMapper;
+import com.filemate.server.support.agent.OperationPlanPersistenceService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -367,21 +366,6 @@ public abstract class AbstractAgent implements Agent {
                             OperationAgentMapper.toAgentFiles(resultFiles, request.getDeviceId())));
         });
     }
-    protected AgentPlanVO persistFinalPlanExchange(
-            String conversationId,
-            String userContent,
-            String assistantContent,
-            Long principalId,
-            String principalType,
-            Long internalDeviceId,
-            List<FmCloudFileIndex> files,
-            AgentPlanOutputValidator.ValidatedAgentPlan validatedPlan
-    ) {
-        return operationPlanPersistenceService.persist(
-                conversationId, userContent, assistantContent, principalId, principalType,
-                internalDeviceId, files, validatedPlan, DEEPSEEK_MODEL);
-    }
-
     /**
      * 持久化最终的计划交换。此方法用于将用户的请求、助手的响应以及相关的文件和验证后的计划存储到数据库中。
      * @param conversationId
@@ -404,20 +388,6 @@ public abstract class AbstractAgent implements Agent {
             List<FmCloudFileIndex> files,
             AgentPlanOutputValidator.ValidatedAgentPlan validatedPlan
     ) {
-        // 旧客户端没有 clientMessageId；继续走历史重载也让既有扩展点和测试保持兼容。
-        if (request.getClientMessageId() == null || request.getClientMessageId().isBlank()) {
-            AgentPlanVO plan = persistFinalPlanExchange(
-                    conversationId,
-                    request.getQuestion(),
-                    assistantContent,
-                    principalId,
-                    principalType,
-                    internalDeviceId,
-                    files,
-                    validatedPlan
-            );
-            return new OperationPlanPersistenceService.PersistedOperationPlan(null, null, plan);
-        }
         return operationPlanPersistenceService.persist(
                 conversationId, request, assistantContent, principalId, principalType,
                 internalDeviceId, files, validatedPlan, DEEPSEEK_MODEL);

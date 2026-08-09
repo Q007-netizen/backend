@@ -1,7 +1,7 @@
 # FileMate 云端文件索引与双数据库实施计划
 
 > 制定日期：2026-07-29  
-> 适用版本：Android Room 4 → 云端索引同步版本  
+> 适用版本：当前 Android Room 7 云端索引同步版本
 > 后端：Java 17、Spring Boot、Spring AI、MyBatis-Plus、MySQL 8、Flyway  
 > 数据边界：Room 是真实文件状态的数据源；MySQL 是供 Agent 查询的元数据副本。
 >
@@ -23,7 +23,7 @@
 - [ ] Agent 能根据云端索引返回文件卡片。
 - [ ] Agent 能生成收藏、重命名、移动、删除和加入分类计划。
 - [ ] Android 在用户确认后执行真实操作，并同步最新结果。
-- [ ] 云端尚未同步或数据过旧时，自动降级到现有本地两阶段查询。
+- [x] 云端文件索引未同步或数据过旧时不生成文件计划；Activity 本地查询保持独立。
 - [ ] 重新打开历史会话后仍能恢复相关文件卡片。
 - [ ] 离线状态下原有文件管理功能完全可用。
 
@@ -43,7 +43,7 @@
 
 以下内容暂不阻塞首版可用：
 
-- [ ] Redis 查询计划缓存。
+- [ ] Activity 查询计划的分布式缓存（多实例部署时再由内存缓存迁移到 Redis）。
 - [ ] 完整的接口限流策略和动态配额。
 - [ ] Prometheus/Grafana 指标及告警面板。
 - [ ] 墓碑和同步日志自动清理任务；首版可人工维护。
@@ -52,7 +52,7 @@
 - [ ] 跨设备传输或下载真实文件。
 - [ ] 文件正文、摘要、Embedding 和向量检索。
 - [ ] Web 后台文件索引管理。
-- [ ] 游客云端索引同步；首版游客继续使用 API Key + 本地两阶段查询。
+- [ ] 游客云端索引同步；未开放前，游客只使用普通问答、附件问答和 Activity 本地时间线查询。
 - [ ] 设备撤销管理界面的完整交互。
 - [ ] 大规模压力测试和故障注入测试。
 
@@ -63,14 +63,14 @@
 | MVP 阶段 | 后端工作 | Android 工作 | 预计时间 |
 |---|---|---|---:|
 | M0 | 固定 DTO、枚举、错误码 | 固定本地模型和 UUID 规则 | 0.5 天 |
-| M1 | V4 PO/Mapper、设备注册 | Room 4→5、稳定 UUID | 1.5～2 天 |
+| M1 | V4 PO/Mapper、设备注册 | Room 增加稳定 UUID 与同步表 | 1.5～2 天 |
 | M2 | 基线分批上传接口 | 基线上传和进度状态 | 2 天 |
 | M3 | 增量同步接口 | Outbox、WorkManager | 2 天 |
 | M4 | 云端查询和 Agent 接入 | `fileUid` 映射与操作回传 | 2 天 |
 | M5 | 联调、修复和固定账号灰度 | 核心流程回归 | 1～1.5 天 |
 
-首版只要求固定账号启用云端索引；游客功能保持现有本地查询链路，因此不会因
-云端同步尚未开放而失去 Agent 能力。
+首版只要求固定账号启用云端文件索引；游客仍可使用普通问答、附件问答和
+Activity 本地时间线查询，但依赖云端文件索引的查找与文件操作需要登录账号。
 
 ## 1. 最终目标
 
@@ -303,35 +303,27 @@ GET  /api/v1/devices/{deviceId}/sync-state
 
 ### 阶段 B6：Agent 切换为云端查询（2～3 天）
 
-改造：
+当前实现：
 
-- [ ] `AgentMessageServiceImpl`
-- [ ] `AgentPromptBuilder`
-- [ ] `AgentPlanOutputValidator`
-- [ ] `AgentPlanServiceImpl`
+- [x] `AgentServiceImpl` 统一处理 `/messages/chat` 编排和幂等
+- [x] `FileSearchService` 查询当前主体和设备的云端索引
+- [x] `AgentPlanOutputValidator` 校验模型计划只能引用可信候选
+- [x] `OperationPlanPersistenceService` 持久化消息、文件引用和计划
 
 执行策略：
 
 1. 普通聊天不查询文件库。
-2. 文件/时间线意图优先查询云端索引。
-3. 设备未完成基线、最近同步过旧或索引为空时，返回 `LOCAL_QUERY_REQUIRED`。
-4. Android 收到 `LOCAL_QUERY_REQUIRED` 后使用现有两阶段本地查询作为降级。
-5. Agent 计划项目保存 `deviceId + fileUid`，`localFileId` 只作为提示。
-6. Android 执行前用 `fileUid` 重新解析当前 Room 记录。
-7. 文件变更仍要求 `requiresConfirmation=true`。
-8. Assistant 返回文件结果时写入 `fm_message_file_ref`，历史会话从后端恢复卡片。
+2. 文件查找和文件操作按 `deviceId` 查询服务端云端索引。
+3. Activity 查询首次返回 `LOCAL_ACTIVITY_QUERY_PLAN`，由 Android 查询 Room 时间线后通过同一聊天接口提交候选。
+4. 设备未完成文件基线或索引为空时不得伪造候选，应返回未找到或提示用户先完成同步。
+5. Android 只通过 `selectedFileUids` 提交用户明确选择，服务端再次校验归属。
+6. Agent 计划保存可信候选对应的设备和文件引用，`localFileId` 只作为执行快照。
+7. Android 执行前用 `fileUid` 重新解析当前 Room 记录。
+8. 文件变更仍要求 `requiresConfirmation=true`。
+9. Assistant 返回文件结果时写入 `fm_message_file_ref`，历史会话从后端恢复卡片。
 
-建议增加特性开关：
-
-```yaml
-filemate:
-  cloud-index:
-    enabled: false
-  agent:
-    prefer-cloud-index: false
-```
-
-上线时先开启同步，再观察数据稳定性，最后开启 Agent 云端查询。
+文件 Agent 不再提供旧本地文件查询降级开关。上线时必须先完成设备注册和索引同步，
+再开放依赖云端文件索引的 Agent 文件能力。
 
 ### 阶段 B7：清理、安全和可观测性（1.5 天）
 
@@ -365,7 +357,7 @@ filemate:
 - [ ] 基线中断后续传。
 - [ ] 文件删除墓碑不会被旧离线变更复活。
 - [ ] 历史消息文件卡片可恢复。
-- [ ] 云端数据过旧时正确降级本地查询。
+- [ ] 云端索引为空或同步过旧时返回明确提示，且不生成基于虚假候选的计划。
 
 灰度顺序：
 
@@ -379,7 +371,7 @@ filemate:
 
 前端必须修改，否则后端无法获得稳定、完整且可恢复的云端索引。
 
-### A1：Room 4 → 5
+### A1：Room 稳定身份与同步表
 
 必须修改：
 
@@ -464,7 +456,7 @@ filemate:
 - [x] 用 `fileUid` 查询当前 Room 文件，再执行操作。
 - [x] 云端文件不存在于本地时返回 `FILE_NOT_FOUND`。
 - [x] 本地版本与计划快照不一致时拒绝执行并提示用户重新查询确认。
-- [x] 保留现有本地两阶段查询作为云端未同步/数据过期时的降级路径。
+- [x] 删除文件查询的本地两阶段降级；Activity 继续使用受限本地两阶段流程。
 
 ### A5：设置与状态提示
 
@@ -482,7 +474,7 @@ filemate:
 - 上传文件正文或生成向量索引。
 - 多设备之间下载或传输真实文件。
 - Web 后台浏览用户文件索引。
-- Redis 查询计划缓存。
+- Activity 查询计划分布式缓存。
 - 跨设备合并同一物理文件。
 - 端侧离线大模型。
 
@@ -508,7 +500,7 @@ filemate:
 3. Agent 能查询文件、时间线和虚拟分类，并显示真实文件卡片。
 4. Agent 的收藏、重命名、移动、删除和分类操作经过确认后能够执行。
 5. 首次基线不污染收件箱和新增时间线。
-6. 云端不可用时自动使用现有本地查询，不影响普通文件管理。
+6. 云端索引不可用时不生成文件计划，Android 的普通本地文件管理仍可独立使用。
 7. 账号之间没有数据串读。
 8. 核心流程无闪退、无重复同步、无误操作其他同名文件。
 
@@ -523,6 +515,6 @@ filemate:
 5. Agent 不接触 URI、路径和文件正文。
 6. Agent 返回的 `fileUid` 能在 Android 当前 Room 中可靠解析。
 7. 所有真实文件变更仍由用户确认并由 Android 执行。
-8. 云端索引不可用时仍能降级到现有本地两阶段查询。
+8. 云端文件索引不可用时不生成文件计划，Activity 本地查询和普通文件管理不受影响。
 9. 账号和游客的数据隔离测试通过。
 10. OpenAPI、Java DTO、Kotlin DTO、Flyway 和实现保持一致。
