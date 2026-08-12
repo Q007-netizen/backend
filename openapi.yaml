@@ -8,6 +8,8 @@ info:
 servers:
   - url: /api/v1
     description: 当前运行的后端服务
+  - url: https://balloon-circulation-surrey-reaction.trycloudflare.com/api/v1
+    description: Cloudflare Tunnel 公网联调环境
   - url: http://10.0.2.2:8080/api/v1
     description: Android 模拟器本地环境
   - url: https://api-test.example.com/api/v1
@@ -1105,7 +1107,7 @@ components:
           enum: [ANSWER, FILE_LIST, CONFIRMATION_REQUIRED, LOCAL_ACTIVITY_QUERY_PLAN]
         route:
           type: string
-          enum: [FIND, ACTIVITY, RENAME, MOVE, DELETE_FILE, FAVORITE, CATEGORY, CHAT]
+          enum: [FIND, CLEANUP, ACTIVITY, RENAME, MOVE, DELETE_FILE, FAVORITE, CATEGORY, CHAT]
         answer: {type: [string, 'null']}
         activityQueryPlan:
           oneOf:

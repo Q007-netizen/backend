@@ -121,6 +121,11 @@ public class AgentServiceImpl implements IAgentChatService {
         AgentChatResponseVO routeResponse = routeAgent.process(
                 conversationId, request, internalDeviceId, deepSeekApiKey, principalId, principalType);
         AgentTypeEnum agentType = routeResultParser.parse(routeResponse.getAnswer());
+        if (agentType == null) {
+            throw new BusinessException(
+                    ApiErrorCode.AGENT_NOT_SUPPORTED,
+                    "当前智能体尚未启用");
+        }
         if (request.getSelectedFileUids() != null
                 && !request.getSelectedFileUids().isEmpty()
                 && !SELECTION_AWARE_AGENTS.contains(agentType)) {
@@ -141,9 +146,9 @@ public class AgentServiceImpl implements IAgentChatService {
     }
 
     private Agent findAgentByType(AgentTypeEnum agentType) {
-        if (agentType == null) return null;
+        if (agentType == null || agents == null) return null;
         for (Agent agent : agents) {
-            if (agent.getAgentType() == agentType) return agent;
+            if (agent != null && agent.getAgentType() == agentType) return agent;
         }
         return null;
     }

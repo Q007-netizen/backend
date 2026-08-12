@@ -241,3 +241,16 @@ TLS 证书，APK 不关闭证书校验。
 5. 上传路径穿越文件名、伪造 MIME 和压缩炸弹样例。
 6. 模拟 DeepSeek 超时、429、5xx，以及客户端在响应返回前断网。
 7. 真机验证用户确认前不存在任何写文件操作。
+### CLEANUP 配置与验收补充
+
+```yaml
+filemate:
+  cleanup:
+    max-query-candidates: 100
+    default-suggestions: 30
+    max-suggestions: 30
+    large-installer-bytes: 104857600   # 100 MiB
+    large-archive-bytes: 524288000     # 500 MiB
+```
+
+部署验收应覆盖：自然日时间范围（含跨月、跨年和客户端时区）、最多 100 条候选和 30 条建议、重复请求顺序稳定、临时/空/重复/大型文件规则、保护条件排除，以及“CLEANUP 建议 → 文件卡片选择 → DELETE_FILE 计划 → 用户确认”的完整链路。CLEANUP 本身不得产生操作计划。

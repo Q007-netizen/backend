@@ -75,7 +75,8 @@ class OpenApiContractTest {
         assertTrue(((java.util.List<Object>) route.get("enum"))
                 .contains("DELETE_FILE"));
         assertTrue(((java.util.List<Object>) route.get("enum"))
-                .containsAll(java.util.List.of("ACTIVITY", "RENAME", "MOVE", "FAVORITE", "CATEGORY")));
+                .containsAll(java.util.List.of(
+                        "CLEANUP", "ACTIVITY", "RENAME", "MOVE", "FAVORITE", "CATEGORY")));
         assertNotNull(chatResponseProperties.get("activityQueryPlan"));
         assertNotNull(chatResponseProperties.get("plan"));
         assertNull(chatResponseProperties.get("queryPlan"));

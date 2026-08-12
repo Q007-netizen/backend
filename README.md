@@ -97,3 +97,13 @@
 - 已发布接口只允许增加可选字段，不允许直接修改字段含义。
 - Android 与后端通过 `/api/v1` 版本前缀隔离不兼容变更。
 - 文档中的 API Key、密码、JWT Secret 均为环境变量，不得提交真实值。
+## 当前 Agent 能力补充
+
+统一 `/messages/chat` 已支持 `CHAT`、`FIND`、`ACTIVITY`、`CLEANUP`、`RENAME`、`MOVE`、`DELETE_FILE`、`FAVORITE` 和 `CATEGORY`。
+
+`CLEANUP` 只提供清理建议：服务端基于可信文件索引识别临时文件、空文件、重复内容和大型安装包/压缩包，返回文件卡片供用户选择；选择后才转入 `DELETE_FILE` 生成安全回收站计划。服务端和模型均不直接删除文件。
+
+
+## CLEANUP 文档同步说明
+
+以上内容已与当前 CLEANUP 实现同步。

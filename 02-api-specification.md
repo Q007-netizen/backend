@@ -6,6 +6,7 @@
 
 - 本地真机：`http://<电脑局域网IP>:8080/api/v1`
 - Android 模拟器：`http://10.0.2.2:8080/api/v1`
+- Cloudflare Tunnel：`https://balloon-circulation-surrey-reaction.trycloudflare.com/api/v1`
 - 云测试：`https://api-test.example.com/api/v1`
 
 正式和云测试环境必须使用 HTTPS。时间统一使用 UTC ISO-8601，例如 `2026-07-15T10:20:30.123Z`。
@@ -542,3 +543,10 @@ Android 必须在修改真实文件前调用该接口。后端使用条件更新
 | 任意 IP | 登录 | 10 次/分钟 |
 
 限制值必须配置化。达到限制时返回 `Retry-After`。
+### CLEANUP 接口语义补充
+
+- 请求通过 `POST /conversations/{conversationId}/messages/chat` 进入，模型只能提取时间范围、时间基准、文件类型、目录、最小大小和数量。
+- `MODIFIED_AT` 按修改时间筛选，`DISCOVERED_AT` 按索引发现时间筛选；自然日范围由服务端依据 `timezone` 和 `clientNow` 计算。
+- 服务端最多查询 100 个可信候选，规则引擎最多返回 30 个建议。候选必须属于当前主体和当前设备，且仍存在、未软删除并具备有效 `fileUid` 与 `localFileId`。
+- 建议结果返回 `responseType=FILE_LIST`、`route=CLEANUP`、`plan=null`；没有建议时返回 `responseType=ANSWER`、`plan=null`。
+- CLEANUP 不创建 `FmAgentPlan`、不要求确认、不直接删除文件。Android 选择文件后以 `selectedFileUids` 重新请求 `DELETE_FILE`，由 DELETE_FILE 生成 `MOVE_TO_TRASH` 确认计划。

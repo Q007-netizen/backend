@@ -406,3 +406,15 @@ Room 版本 7 新增 `agent_plan_executions` 与 `agent_plan_execution_items`。
 - 分类 ID 被篡改、分类在确认前被删除或文件已失效时，按约定回传失败而不崩溃。
 - 文件已被其他应用删除时，执行计划返回单项失败且 App 不崩溃。
 - 用户 Key、JWT 和完整私有路径不出现在 Logcat。
+### CLEANUP 清理建议交互
+
+Android 将 CLEANUP 作为统一聊天接口的 `FILE_LIST` 响应处理：
+
+1. 用户发送“查看最近两天的文件，有没有应该删除的”等建议型请求。
+2. 后端返回 `route=CLEANUP` 和建议文件卡片，Android 按服务端 `files` 数组顺序展示。
+3. 用户直接在文件卡片中选择 0～30 个文件，选择状态按稳定 `fileUid` 保存。
+4. 点击“删除所选”后，Android 携带 `selectedFileUids` 重新发送明确的删除请求。
+5. 后端重新校验主体、设备、存在状态、重复 UID 和 `localFileId`，然后路由到 DELETE_FILE。
+6. 用户确认 `MOVE_TO_TRASH` 计划后，Android 执行安全回收站操作并回传逐项结果。
+
+CLEANUP 候选态禁止本地排序或按文件类型重新分组。Room 只负责按 `fileUid` 映射本地文件，不能用本地查询顺序覆盖后端顺序。

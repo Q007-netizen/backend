@@ -60,6 +60,12 @@ filemate:
     cleanup-batch-size: ${FILEMATE_ATTACHMENT_CLEANUP_BATCH_SIZE:100}
     cleanup-cron: "${FILEMATE_ATTACHMENT_CLEANUP_CRON:0 0 3 * * *}"
     cleanup-zone: ${FILEMATE_ATTACHMENT_CLEANUP_ZONE:UTC}
+  cleanup:
+    max-query-candidates: ${FILEMATE_CLEANUP_MAX_QUERY_CANDIDATES:100}
+    default-suggestions: ${FILEMATE_CLEANUP_DEFAULT_SUGGESTIONS:30}
+    max-suggestions: ${FILEMATE_CLEANUP_MAX_SUGGESTIONS:30}
+    large-installer-bytes: ${FILEMATE_CLEANUP_LARGE_INSTALLER_BYTES:104857600}
+    large-archive-bytes: ${FILEMATE_CLEANUP_LARGE_ARCHIVE_BYTES:524288000}
   agent:
     query-plan-ttl-seconds: ${FILEMATE_QUERY_PLAN_TTL_SECONDS:300}
     query-planner-timeout-seconds: ${FILEMATE_QUERY_PLANNER_TIMEOUT_SECONDS:20}
@@ -67,6 +73,7 @@ filemate:
       route: classpath:txt/route-agent-system-message.txt
       chat: classpath:txt/chat-agent-system-message.txt
       find: classpath:txt/find-agent-system-message.txt
+      cleanup: classpath:txt/cleanup-agent-system-message.txt
       delete-file: classpath:txt/delete-file-agent-system-message.txt
       rename: classpath:txt/rename-agent-system-message.txt
       move: classpath:txt/move-agent-system-message.txt

@@ -208,6 +208,38 @@ public abstract class AbstractAgent implements Agent {
                 .content());
     }
 
+    /**
+     * 调用模型分析服务端提供的可信只读上下文。模型只能返回上下文中的序号，
+     * 不能接收或决定 fileUid、localFileId、路径、URI 或操作动作。
+     */
+    protected final String invokeAnalysisModel(
+            String conversationId,
+            AgentChatRequestDTO request,
+            String deepSeekApiKey,
+            Long principalId,
+            String principalType,
+            String analysisInstruction,
+            String trustedContext
+    ) {
+        ChatClient chatClient;
+        try {
+            chatClient = clientFactory.create(principalType, deepSeekApiKey, DEEPSEEK_MODEL);
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            log.error("DeepSeek client creation failed", exception);
+            throw new BusinessException(ApiErrorCode.AI_PROVIDER_ERROR, "AI 服务配置异常");
+        }
+        String userPrompt = "用户请求：" + (request == null ? "" : request.getQuestion())
+                + "\n\n可信文件元数据（只读，序号从1开始）：\n"
+                + (trustedContext == null ? "无" : trustedContext);
+        return callModel(() -> chatClient.prompt()
+                .system(analysisInstruction)
+                .user(limit(userPrompt, 50_000))
+                .call()
+                .content());
+    }
+
     private String structuredSystemMessage() {
         return systemMessage().replace(
                 "{{CURRENT_DATE}}",
@@ -280,8 +312,9 @@ public abstract class AbstractAgent implements Agent {
         if (previousFiles == null || previousFiles.isEmpty()) {
             return;
         }
-        prompt.append("上一步查找到的文件列表（只作为引用，不得编造；引用其中文件时，"
-                + "在意图 JSON 中用 targetItemIndex 指向其序号）：\n");
+        prompt.append("上一步查找到的文件列表（只作为引用，不得编造；引用单个文件时，"
+                + "在意图 JSON 中用 targetItemIndex 指向其序号；引用整批文件时使用"
+                + " targetFromPreviousList=true）：\n");
         int ordinal = 1;
         for (ConversationFileListContext.FileRefEntry entry : previousFiles) {
             String name = entry.fileName() == null ? "未命名文件" : entry.fileName();

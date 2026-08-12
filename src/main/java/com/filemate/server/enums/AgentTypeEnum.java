@@ -18,6 +18,7 @@ public enum AgentTypeEnum {
     DELETE_FILE("DELETE_FILE", "删除文件智能体"),
     FAVORITE("FAVORITE", "文件收藏智能体"),
     CATEGORY("CATEGORY", "虚拟分类智能体"),
+    CLEANUP("CLEANUP", "文件清理建议智能体"),
     CHAT("CHAT", "聊天智能体");
 
 

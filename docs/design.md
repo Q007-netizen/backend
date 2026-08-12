@@ -152,3 +152,15 @@ controller ──→ service ──→ mapper
 - Infrastructure 层：外部系统适配（存储、AI 客户端）
 
 **禁止**：Controller 直接调用 Mapper、Controller 直接调用 DeepSeek Client、Service 之间循环依赖。
+## CLEANUP 清理建议架构
+
+清理建议复用统一 Agent 编排链路，但不进入操作计划链路：
+
+```text
+聊天请求 → ROUTE(CLEANUP) → CleanupAgent
+                         → 可信候选查询（最多 100）
+                         → 服务端规则分析（最多 30 条）
+                         → FILE_LIST / ANSWER
+```
+
+规则结果只保存为消息中的 `SEARCH_RESULT` 文件引用。Android 在候选文件卡片中选择后，携带 `selectedFileUids` 重新请求 `DELETE_FILE`；删除计划、确认和本地执行仍使用既有操作链路。

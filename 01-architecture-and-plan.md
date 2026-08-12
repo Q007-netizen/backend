@@ -392,3 +392,16 @@ DeepSeek Chat API 的核心输入是文本消息，不能假设模型能直接�
 - 用户自定义 Agent 工具和规则模板。
 - 可选的跨设备设置同步；默认仍不上传完整手机文件索引。
 - 仅在用户规模确实需要时增加 Redis、消息队列和对象存储集群。
+### CLEANUP 智能体架构补充
+
+`CleanupAgent` 是只读的清理建议智能体，处理链路如下：
+
+```text
+ROUTE → CleanupAgent → CleanupIntentDTO
+                 → CleanupDateRangeResolver
+                 → CleanupCandidateService（最多 100 条）
+                 → CleanupSuggestionRuleEngine（最多 30 条）
+                 → ANSWER / FILE_LIST（不生成计划）
+```
+
+模型不能提供文件身份、路径、URI 或删除动作。候选查询和清理理由完全由服务端代码确定，当前规则覆盖临时文件、零字节文件、重复内容、大型安装包和大型压缩包，并排除收藏、失效、软删除、活动计划文件及重复组保留文件。用户选择建议后，后续删除行为由 DELETE_FILE 智能体负责。
