@@ -14,7 +14,6 @@
 4. [部署、配置、安全与验收](./04-deployment-and-acceptance.md)
 5. [OpenAPI 3.1 契约](./openapi.yaml)
 6. [MySQL 8 完整建表脚本](./sql/V1__filemate_backend.sql)
-7. [两阶段 Agent 后端实施任务](./docs/two-stage-agent-backend-tasks.md)
 
 ## 当前代码实现状态
 
